@@ -78,6 +78,7 @@ export class LiveMonitorServer {
   private readonly killSwitch: EmergencyStopController;
   private readonly exitOnKill: boolean;
   private readonly sseClients = new Set<http.ServerResponse>();
+  private readonly recentFrames: string[] = [];
   private server: http.Server | null = null;
   private actualPort = 0;
 
@@ -114,6 +115,10 @@ export class LiveMonitorServer {
   emitEvent(eventType: string, payload: unknown): void {
     const scrubbed = redactSecrets(payload);
     const frame = `event: ${eventType}\ndata: ${JSON.stringify(scrubbed)}\n\n`;
+    this.recentFrames.push(frame);
+    if (this.recentFrames.length > 50) {
+      this.recentFrames.shift();
+    }
     for (const client of this.sseClients) {
       if (!client.writableEnded) {
         client.write(frame);
@@ -145,6 +150,11 @@ export class LiveMonitorServer {
           connection: "keep-alive",
         });
         res.write(": connected\n\n");
+        for (const frame of this.recentFrames) {
+          if (!res.writableEnded) {
+            res.write(frame);
+          }
+        }
         this.sseClients.add(res);
         req.on("close", () => {
           this.sseClients.delete(res);

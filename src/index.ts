@@ -1,9 +1,12 @@
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { type LlmMode } from "./core/contracts.js";
+import { DEPVAC_LIMITS, type LlmMode } from "./core/contracts.js";
 import { runDepVacScan } from "./core/orchestrator.js";
 import { runTrapPack } from "./intake/trap-runner.js";
 import { startWorkspaceWatcher } from "./intake/watcher.js";
+import { EmergencyStopController } from "./safety/kill-switch.js";
+import { LiveMonitorServer } from "./safety/monitor-server.js";
 import {
   verifyTraceFile,
   verifyTracesDirectory,
@@ -16,7 +19,7 @@ function printHelp(): void {
       "DepVac — Autonomous Supply-Chain & AI-Config Immunizer",
       "",
       "Usage:",
-      "  depvac scan <path> [--mode live|ollama] [--monitor-port 4317] [--no-docker]",
+      "  depvac scan <path> [--mode live|ollama] [--monitor-port 4317] [--hold-monitor] [--no-docker]",
       "  depvac watch <path> [--mode live|ollama] [--monitor-port 4317]",
       "  depvac pin init <path>",
       "  depvac trap-pack <dir> [--mode live|ollama]",
@@ -33,12 +36,14 @@ function parseFlags(args: string[]): {
   monitorPort?: number;
   tracesDir?: string;
   preferDocker: boolean;
+  holdMonitor: boolean;
 } {
   const positional: string[] = [];
   let mode: LlmMode | undefined;
   let monitorPort: number | undefined;
   let tracesDir: string | undefined;
   let preferDocker = true;
+  let holdMonitor = false;
 
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i]!;
@@ -66,6 +71,8 @@ function parseFlags(args: string[]): {
       i += 1;
     } else if (arg === "--no-docker") {
       preferDocker = false;
+    } else if (arg === "--hold-monitor") {
+      holdMonitor = true;
     } else {
       positional.push(arg);
     }
@@ -77,11 +84,61 @@ function parseFlags(args: string[]): {
     monitorPort?: number;
     tracesDir?: string;
     preferDocker: boolean;
-  } = { positional, preferDocker };
+    holdMonitor: boolean;
+  } = { positional, preferDocker, holdMonitor };
   if (mode !== undefined) out.mode = mode;
   if (monitorPort !== undefined) out.monitorPort = monitorPort;
   if (tracesDir !== undefined) out.tracesDir = tracesDir;
   return out;
+}
+
+async function startPersistentMonitor(port: number, workspaceRoot: string) {
+  const killSwitch = new EmergencyStopController();
+  const monitorServer = new LiveMonitorServer({
+    port,
+    killSwitch,
+    exitOnKill: false,
+  });
+  const started = await monitorServer.start();
+  killSwitch.startKillFileWatcher(
+    workspaceRoot,
+    DEPVAC_LIMITS.KILL_FILE_POLL_MS,
+  );
+
+  const onSignal = () => {
+    void killSwitch.trigger("OS_SIGNAL", { exitProcess: false });
+  };
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+
+  const waitUntilStopped = () =>
+    new Promise<void>((resolve) => {
+      if (killSwitch.masterAbortController.signal.aborted) {
+        resolve();
+        return;
+      }
+      killSwitch.masterAbortController.signal.addEventListener(
+        "abort",
+        () => resolve(),
+        { once: true },
+      );
+    });
+
+  const close = async () => {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+    killSwitch.stopKillFileWatcher();
+    await new Promise((r) => setTimeout(r, 100));
+    await monitorServer.stop();
+  };
+
+  return {
+    killSwitch,
+    monitorServer,
+    url: started.url,
+    waitUntilStopped,
+    close,
+  };
 }
 
 export async function runCli(argv: string[]): Promise<number> {
@@ -96,44 +153,72 @@ export async function runCli(argv: string[]): Promise<number> {
   if (command === "scan") {
     const parsed = parseFlags(rest);
     const targetPath = parsed.positional[0] ?? ".";
-    const scanOpts: Parameters<typeof runDepVacScan>[0] = {
-      workspaceRoot: targetPath,
-      preferDocker: parsed.preferDocker,
-      exitOnKill: true,
-    };
-    if (parsed.mode !== undefined) scanOpts.mode = parsed.mode;
-    if (parsed.monitorPort !== undefined)
-      scanOpts.monitorPort = parsed.monitorPort;
-    if (parsed.tracesDir !== undefined) scanOpts.tracesDir = parsed.tracesDir;
+    const persistent = parsed.holdMonitor
+      ? await startPersistentMonitor(
+          parsed.monitorPort ?? DEPVAC_LIMITS.MONITOR_DEFAULT_PORT,
+          targetPath,
+        )
+      : null;
 
-    const result = await runDepVacScan(scanOpts);
-    process.stdout.write(
-      `${JSON.stringify(
-        {
-          runId: result.runId,
-          status: result.status,
-          decision: result.decision.decision,
-          effectiveSeverity: result.decision.effective_severity,
-          findingsCount: result.bundle.findings.length,
-          approvedProposals: result.decision.approved_proposals.length,
-          tracePath: result.tracePath,
-          worktreePath: result.worktreePath ?? null,
-          branchName: result.branchName ?? null,
-          validationTier: result.validationTier ?? null,
-        },
-        null,
-        2,
-      )}\n`,
-    );
+    try {
+      const scanOpts: Parameters<typeof runDepVacScan>[0] = {
+        workspaceRoot: targetPath,
+        preferDocker: parsed.preferDocker,
+        exitOnKill: !parsed.holdMonitor,
+      };
+      if (parsed.mode !== undefined) scanOpts.mode = parsed.mode;
+      if (parsed.tracesDir !== undefined) scanOpts.tracesDir = parsed.tracesDir;
+      if (persistent) {
+        scanOpts.externalMonitorServer = persistent.monitorServer;
+        scanOpts.parentSignal = persistent.killSwitch.masterAbortController.signal;
+        scanOpts.enableKillSwitch = false;
+      } else if (parsed.monitorPort !== undefined) {
+        scanOpts.monitorPort = parsed.monitorPort;
+      }
 
-    if (result.status === "KILLED_BY_OPERATOR") return 130;
-    if (
-      result.status === "FINALIZE_CLEAN" ||
-      result.status === "FINALIZE_VACCINATED"
-    ) {
-      return 0;
+      const result = await runDepVacScan(scanOpts);
+      process.stdout.write(
+        `${JSON.stringify(
+          {
+            runId: result.runId,
+            status: result.status,
+            decision: result.decision.decision,
+            effectiveSeverity: result.decision.effective_severity,
+            findingsCount: result.bundle.findings.length,
+            approvedProposals: result.decision.approved_proposals.length,
+            tracePath: result.tracePath,
+            worktreePath: result.worktreePath ?? null,
+            branchName: result.branchName ?? null,
+            validationTier: result.validationTier ?? null,
+          },
+          null,
+          2,
+        )}\n`,
+      );
+
+      if (persistent) {
+        process.stderr.write(
+          `[DepVac] Live monitor staying open at ${persistent.url} (press Ctrl+C or click EMERGENCY KILL SWITCH to exit)\n`,
+        );
+        await persistent.waitUntilStopped();
+      }
+
+      if (
+        result.status === "KILLED_BY_OPERATOR" ||
+        persistent?.killSwitch.isTriggered()
+      ) {
+        return 130;
+      }
+      if (
+        result.status === "FINALIZE_CLEAN" ||
+        result.status === "FINALIZE_VACCINATED"
+      ) {
+        return 0;
+      }
+      return 1;
+    } finally {
+      await persistent?.close();
     }
-    return 1;
   }
 
   if (command === "watch") {
@@ -143,10 +228,35 @@ export async function runCli(argv: string[]): Promise<number> {
       `[DepVac] Watching ${path.resolve(targetPath)} for lockfile/MCP/AI-rules changes...\n`,
     );
 
+    const useMonitor = parsed.monitorPort !== undefined || parsed.holdMonitor;
+    const persistent = useMonitor
+      ? await startPersistentMonitor(
+          parsed.monitorPort ?? DEPVAC_LIMITS.MONITOR_DEFAULT_PORT,
+          targetPath,
+        )
+      : null;
+
+    if (persistent) {
+      persistent.monitorServer.emitEvent("STATE_UPDATE", {
+        stage: "WATCHING",
+        activePids: 0,
+        workspaceRoot: path.resolve(targetPath),
+      });
+      process.stderr.write(
+        `[DepVac] Live monitor listening on ${persistent.url} (press Ctrl+C or click EMERGENCY KILL SWITCH to exit)\n`,
+      );
+    }
+
     const abortController = new AbortController();
     const stopWatch = () => abortController.abort();
-    process.once("SIGINT", stopWatch);
-    process.once("SIGTERM", stopWatch);
+    if (!persistent) {
+      process.once("SIGINT", stopWatch);
+      process.once("SIGTERM", stopWatch);
+    }
+
+    const watchSignal =
+      persistent?.killSwitch.masterAbortController.signal ??
+      abortController.signal;
 
     const handle = startWorkspaceWatcher(
       targetPath,
@@ -156,25 +266,35 @@ export async function runCli(argv: string[]): Promise<number> {
           modifiedFiles: changedFiles,
           preferDocker: parsed.preferDocker,
           enableKillSwitch: false,
+          exitOnKill: false,
         };
         if (parsed.mode !== undefined) scanOpts.mode = parsed.mode;
-        if (parsed.monitorPort !== undefined)
-          scanOpts.monitorPort = parsed.monitorPort;
+        if (parsed.tracesDir !== undefined) scanOpts.tracesDir = parsed.tracesDir;
+        if (persistent) {
+          scanOpts.externalMonitorServer = persistent.monitorServer;
+          scanOpts.parentSignal = watchSignal;
+        }
         await runDepVacScan(scanOpts);
       },
-      { signal: abortController.signal },
+      { signal: watchSignal },
     );
 
-    await new Promise<void>((resolve) => {
-      abortController.signal.addEventListener(
-        "abort",
-        () => {
-          handle.close();
+    try {
+      await new Promise<void>((resolve) => {
+        if (watchSignal.aborted) {
           resolve();
-        },
-        { once: true },
-      );
-    });
+          return;
+        }
+        watchSignal.addEventListener("abort", () => resolve(), { once: true });
+      });
+    } finally {
+      handle.close();
+      if (!persistent) {
+        process.off("SIGINT", stopWatch);
+        process.off("SIGTERM", stopWatch);
+      }
+      await persistent?.close();
+    }
     return 0;
   }
 
@@ -228,11 +348,26 @@ export async function runCli(argv: string[]): Promise<number> {
   return 1;
 }
 
+function loadLocalEnvFile(): void {
+  const envPath = path.resolve(process.cwd(), ".env");
+  if (!fs.existsSync(envPath)) {
+    return;
+  }
+  try {
+    process.loadEnvFile(envPath);
+  } catch (err) {
+    process.stderr.write(
+      `[DepVac][WARN] Failed to load .env: ${err instanceof Error ? err.message : String(err)}\n`,
+    );
+  }
+}
+
 const isMain =
   process.argv[1] !== undefined &&
   path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 
 if (isMain) {
+  loadLocalEnvFile();
   runCli(process.argv.slice(2))
     .then((code) => {
       process.exitCode = code;

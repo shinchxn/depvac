@@ -166,5 +166,45 @@ describe("4-Surface OS Process-Tree Kill Switch & Live SSE Monitor", () => {
     assert.equal(tripped, true);
     assert.equal(cbController.isTriggered(), true);
   });
+
+  it("replays recent scrubbed SSE frames when a dashboard client connects late", async () => {
+    const controller = new EmergencyStopController();
+    const server = new LiveMonitorServer({
+      port: 0,
+      killSwitch: controller,
+      exitOnKill: false,
+    });
+
+    const { url } = await server.start();
+    try {
+      server.emitEvent("STATE_UPDATE", {
+        stage: "FINALIZE_CLEAN",
+        tokensUsed: 120,
+        costUsd: 0.0001,
+        secretCheck: "sk-proj-should-redact-1234567890abcdef",
+      });
+
+      const controllerAbort = new AbortController();
+      const res = await fetch(`${url}/api/events`, {
+        signal: controllerAbort.signal,
+      });
+      assert.equal(res.status, 200);
+      const reader = res.body?.getReader();
+      assert.ok(reader);
+      const decoder = new TextDecoder();
+      let text = "";
+      while (!text.includes("FINALIZE_CLEAN")) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        text += decoder.decode(chunk.value, { stream: true });
+      }
+      controllerAbort.abort();
+      assert.ok(text.includes("FINALIZE_CLEAN"));
+      assert.ok(text.includes("[REDACTED]"));
+      assert.ok(!text.includes("sk-proj-should-redact"));
+    } finally {
+      await server.stop();
+    }
+  });
 });
 

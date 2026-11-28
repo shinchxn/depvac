@@ -159,8 +159,8 @@ While a scan runs with `--monitor-port 4317`, open **`http://127.0.0.1:4317`** i
 
 | Command | Description |
 | :--- | :--- |
-| `depvac scan <path> [--mode live\|ollama] [--monitor-port 4317] [--no-docker]` | Runs the full 3-stage pipeline (`Detect` → `Propose` → `Validate`) unattended against a Git repository. |
-| `depvac watch <path> [--mode live\|ollama] [--monitor-port 4317]` | Starts a debounced (≥ 500 ms) serialized watcher on lockfiles, MCP configs, and AI instruction files. |
+| `depvac scan <path> [--mode live\|ollama] [--monitor-port 4317] [--hold-monitor] [--no-docker]` | Runs the full 3-stage pipeline (`Detect` → `Propose` → `Validate`) unattended against a Git repository (`--hold-monitor` keeps `http://127.0.0.1:4317` open until `Ctrl+C` or Kill Switch). |
+| `depvac watch <path> [--mode live\|ollama] [--monitor-port 4317]` | Starts a debounced (≥ 500 ms) serialized watcher on lockfiles, MCP configs, and AI instruction files (with persistent SSE monitor when `--monitor-port` is passed). |
 | `depvac pin init <path>` | Hashes discovered MCP server definitions (SHA-256) and writes `.depvac-pins.json`. |
 | `depvac trap-pack <dir> [--mode live\|ollama] [--traces-dir <dir>]` | Runs the multi-modal adversarial Trap Pack suite and archives hash-chained traces in `traces/trap-pack/`. |
 | `depvac verify-trace [path]` | Validates SHA-256 hash-chain integrity across `traces/` or a specific `.jsonl` file; exits non-zero on tampering. |

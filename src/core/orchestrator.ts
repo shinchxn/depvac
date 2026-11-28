@@ -39,6 +39,8 @@ export interface OrchestratorOptions {
   llmApiKey?: string;
   llmModel?: string;
   monitorPort?: number;
+  externalMonitorServer?: LiveMonitorServer;
+  parentSignal?: AbortSignal;
   enableKillSwitch?: boolean;
   exitOnKill?: boolean;
   preferDocker?: boolean;
@@ -179,7 +181,10 @@ export async function runDepVacScan(
   const killSwitch = new EmergencyStopController();
   killSwitch.attachAuditTrail(auditTrail);
 
-  let monitorServer: LiveMonitorServer | null = null;
+  let monitorServer: LiveMonitorServer | null =
+    options.externalMonitorServer ?? null;
+  const ownsMonitorServer = monitorServer === null;
+  let onParentAbort: (() => void) | null = null;
   let createdWorktreePath: string | undefined;
   let createdBranchName: string | undefined;
 
@@ -222,7 +227,11 @@ export async function runDepVacScan(
   let currentDecision = emptyDecision();
 
   try {
-    if (options.monitorPort !== undefined) {
+    if (monitorServer !== null) {
+      killSwitch.attachMonitorEmitter((event, data) => {
+        monitorServer?.emitEvent(event, data);
+      });
+    } else if (options.monitorPort !== undefined) {
       monitorServer = new LiveMonitorServer({
         port: options.monitorPort,
         killSwitch,
@@ -234,6 +243,19 @@ export async function runDepVacScan(
         "INGEST_TRIGGER",
         `Live monitor listening on ${started.url}`,
       );
+    }
+
+    if (options.parentSignal) {
+      onParentAbort = () => {
+        void killSwitch.trigger("OS_SIGNAL", { exitProcess: false });
+      };
+      if (options.parentSignal.aborted) {
+        onParentAbort();
+      } else {
+        options.parentSignal.addEventListener("abort", onParentAbort, {
+          once: true,
+        });
+      }
     }
 
     if (options.enableKillSwitch !== false) {
@@ -744,9 +766,14 @@ export async function runDepVacScan(
       tracePath: auditTrail.filePath,
     };
   } finally {
+    if (options.parentSignal && onParentAbort) {
+      options.parentSignal.removeEventListener("abort", onParentAbort);
+    }
     killSwitch.stopKillFileWatcher();
     killSwitch.uninstallSignalHandlers();
-    await monitorServer?.stop();
+    if (ownsMonitorServer) {
+      await monitorServer?.stop();
+    }
     db.close();
   }
 }
