@@ -79,6 +79,7 @@ export class LiveMonitorServer {
   private readonly exitOnKill: boolean;
   private readonly sseClients = new Set<http.ServerResponse>();
   private readonly recentFrames: string[] = [];
+  private pendingKillReply: Promise<void> | null = null;
   private server: http.Server | null = null;
   private actualPort = 0;
 
@@ -169,9 +170,22 @@ export class LiveMonitorServer {
           return;
         }
 
+        let resolveReply!: () => void;
+        this.pendingKillReply = new Promise<void>((resolve) => {
+          resolveReply = resolve;
+        });
+
         void this.killSwitch
-          .trigger("DASHBOARD_API", { exitProcess: this.exitOnKill })
+          .trigger("DASHBOARD_API", { exitProcess: false })
           .then((result) => {
+            const finishReply = () => {
+              resolveReply();
+              this.pendingKillReply = null;
+              if (this.exitOnKill) {
+                const timer = setTimeout(() => process.exit(130), 25);
+                timer.unref?.();
+              }
+            };
             if (!res.writableEnded) {
               res.writeHead(200, { "content-type": "application/json" });
               res.end(
@@ -180,8 +194,15 @@ export class LiveMonitorServer {
                   latency_ms: result.latencyMs,
                   killed_pids: result.killedPids,
                 }),
+                finishReply,
               );
+            } else {
+              finishReply();
             }
+          })
+          .catch(() => {
+            resolveReply();
+            this.pendingKillReply = null;
           });
         return;
       }
@@ -210,6 +231,13 @@ export class LiveMonitorServer {
   }
 
   async stop(): Promise<void> {
+    if (this.pendingKillReply) {
+      await Promise.race([
+        this.pendingKillReply,
+        new Promise<void>((resolve) => setTimeout(resolve, 250)),
+      ]);
+    }
+
     for (const client of this.sseClients) {
       if (!client.writableEnded) {
         client.end();

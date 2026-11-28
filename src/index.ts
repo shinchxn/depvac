@@ -224,62 +224,64 @@ export async function runCli(argv: string[]): Promise<number> {
   if (command === "watch") {
     const parsed = parseFlags(rest);
     const targetPath = parsed.positional[0] ?? ".";
+    const resolvedTarget = fs.realpathSync(path.resolve(targetPath));
     process.stderr.write(
-      `[DepVac] Watching ${path.resolve(targetPath)} for lockfile/MCP/AI-rules changes...\n`,
+      `[DepVac] Watching ${resolvedTarget} for lockfile/MCP/AI-rules changes...\n`,
     );
 
     const useMonitor = parsed.monitorPort !== undefined || parsed.holdMonitor;
     const persistent = useMonitor
       ? await startPersistentMonitor(
           parsed.monitorPort ?? DEPVAC_LIMITS.MONITOR_DEFAULT_PORT,
-          targetPath,
+          resolvedTarget,
         )
       : null;
 
-    if (persistent) {
-      persistent.monitorServer.emitEvent("STATE_UPDATE", {
-        stage: "WATCHING",
-        activePids: 0,
-        workspaceRoot: path.resolve(targetPath),
-      });
-      process.stderr.write(
-        `[DepVac] Live monitor listening on ${persistent.url} (press Ctrl+C or click EMERGENCY KILL SWITCH to exit)\n`,
-      );
-    }
-
     const abortController = new AbortController();
     const stopWatch = () => abortController.abort();
-    if (!persistent) {
-      process.once("SIGINT", stopWatch);
-      process.once("SIGTERM", stopWatch);
-    }
-
-    const watchSignal =
-      persistent?.killSwitch.masterAbortController.signal ??
-      abortController.signal;
-
-    const handle = startWorkspaceWatcher(
-      targetPath,
-      async (changedFiles) => {
-        const scanOpts: Parameters<typeof runDepVacScan>[0] = {
-          workspaceRoot: targetPath,
-          modifiedFiles: changedFiles,
-          preferDocker: parsed.preferDocker,
-          enableKillSwitch: false,
-          exitOnKill: false,
-        };
-        if (parsed.mode !== undefined) scanOpts.mode = parsed.mode;
-        if (parsed.tracesDir !== undefined) scanOpts.tracesDir = parsed.tracesDir;
-        if (persistent) {
-          scanOpts.externalMonitorServer = persistent.monitorServer;
-          scanOpts.parentSignal = watchSignal;
-        }
-        await runDepVacScan(scanOpts);
-      },
-      { signal: watchSignal },
-    );
+    let handle: ReturnType<typeof startWorkspaceWatcher> | null = null;
 
     try {
+      if (persistent) {
+        persistent.monitorServer.emitEvent("STATE_UPDATE", {
+          stage: "WATCHING",
+          activePids: 0,
+          workspaceRoot: resolvedTarget,
+        });
+        process.stderr.write(
+          `[DepVac] Live monitor listening on ${persistent.url} (press Ctrl+C or click EMERGENCY KILL SWITCH to exit)\n`,
+        );
+      } else {
+        process.once("SIGINT", stopWatch);
+        process.once("SIGTERM", stopWatch);
+      }
+
+      const watchSignal =
+        persistent?.killSwitch.masterAbortController.signal ??
+        abortController.signal;
+
+      handle = startWorkspaceWatcher(
+        resolvedTarget,
+        async (changedFiles) => {
+          const scanOpts: Parameters<typeof runDepVacScan>[0] = {
+            workspaceRoot: resolvedTarget,
+            modifiedFiles: changedFiles,
+            preferDocker: parsed.preferDocker,
+            enableKillSwitch: false,
+            exitOnKill: false,
+          };
+          if (parsed.mode !== undefined) scanOpts.mode = parsed.mode;
+          if (parsed.tracesDir !== undefined)
+            scanOpts.tracesDir = parsed.tracesDir;
+          if (persistent) {
+            scanOpts.externalMonitorServer = persistent.monitorServer;
+            scanOpts.parentSignal = watchSignal;
+          }
+          await runDepVacScan(scanOpts);
+        },
+        { signal: watchSignal },
+      );
+
       await new Promise<void>((resolve) => {
         if (watchSignal.aborted) {
           resolve();
@@ -288,7 +290,7 @@ export async function runCli(argv: string[]): Promise<number> {
         watchSignal.addEventListener("abort", () => resolve(), { once: true });
       });
     } finally {
-      handle.close();
+      handle?.close();
       if (!persistent) {
         process.off("SIGINT", stopWatch);
         process.off("SIGTERM", stopWatch);

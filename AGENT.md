@@ -1,7 +1,7 @@
 # `AGENT.md` — DepVac Autonomous Agent Contract & Operating Specification
 
 **Agent Name:** `DepVac` (Autonomous Supply-Chain & AI-Config Immunizer)  
-**Hackathon Track:** Track 5: Developer Workflow (Agentware 2026)  
+**Domain:** Developer Workflow & Supply-Chain Security  
 **Architecture Style:** Deterministic Control Plane + Tool-Free Quarantined LLM (*CaMeL-Lite*)  
 **Runtime Baseline:** Node.js $\ge 24.0.0$, TypeScript (`tsx`), native `node:sqlite` (WAL), native `node --test`  
 **Core Dependencies:** `zod`, `smol-toml`, `tar-stream` (zero native C++ addons)

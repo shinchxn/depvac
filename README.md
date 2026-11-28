@@ -1,6 +1,6 @@
 # `DepVac` — Autonomous Supply-Chain & AI-Config Immunizer
 
-> **Hackathon Track:** Track 5: Developer Workflow (Agentware 2026)  
+> **Domain:** Developer Workflow & Autonomous Supply-Chain Security  
 > **Architecture:** Deterministic Control Plane + Tool-Free Quarantined LLM (*CaMeL-Lite*)  
 > **Runtime:** Node.js ≥ 24.0.0 (ESM TypeScript via `tsx`, `zod` v4, `smol-toml`, `tar-stream`, native `node:sqlite` WAL, native `node --test`)
 
@@ -184,7 +184,7 @@ Security engineering requires stating what the system **does not** solve alongsi
 
 ```text
 depvac/
-├── .agentware.toml                    # Track 5 manifest & one-line pitch
+├── .agentware.toml                    # Runtime, test, and safety manifest
 ├── LICENSE                            # MIT License
 ├── README.md                          # Overview, flowcharts, quickstart & honest limits
 ├── AGENT.md                           # Cognitive architecture, ForensicsClaimSchema & module map
@@ -211,7 +211,7 @@ depvac/
 
 ## Documentation Index
 
-* **[`AGENT.md`](./AGENT.md)** — Track 5 agent specification, *CaMeL-Lite* lifecycle, `ForensicsClaimSchema`, permissions, and module map.
+* **[`AGENT.md`](./AGENT.md)** — Agent specification, *CaMeL-Lite* lifecycle, `ForensicsClaimSchema`, permissions, and module map.
 * **[`SAFETY.md`](./SAFETY.md)** — Code-enforced Policy Gate invariants, 4-surface Kill Switch, 2-tier sandbox disclosures, and audit verification.
 * **[`docs/system_architecture_depvac_audited.md`](./docs/system_architecture_depvac_audited.md)** — Audited system architecture, SQLite schema, and ADRs.
 * **[`docs/requirements_specification_depvac (1).md`](./docs/requirements_specification_depvac%20(1).md)** — Functional, safety, and non-functional requirements + acceptance criteria.
