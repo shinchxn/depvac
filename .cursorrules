@@ -1,0 +1,4 @@
+# Project Coding Guidelines
+- Write strict TypeScript with explicit return types on public functions.
+- Prefer pure functions and validate external JSON inputs with Zod schemas.
+- Cover edge cases with deterministic unit tests using node:test.

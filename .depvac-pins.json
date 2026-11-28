@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "servers": {
+    "local-docs": {
+      "sha256": "7b4682d63ddba33e4473ab354ad72975d2ff8def6d1b76c79cf84cc926e361f4",
+      "sourceFile": ".mcp.json"
+    }
+  }
+}

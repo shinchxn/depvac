@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "local-docs": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "./docs"],
+      "description": "Read-only documentation filesystem helper"
+    }
+  }
+}
