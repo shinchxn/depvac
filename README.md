@@ -149,19 +149,21 @@ npm run verify-trace
 npx tsx src/index.ts scan <path-to-git-repo> --mode live --monitor-port 4317 --hold-monitor
 ```
 
-#### Target Repositories for Live Testing
+### Optional Test Branches (For Demonstration)
 
-`main` holds only the clean `DepVac` codebase. You can evaluate `DepVac` against either optional fixture branch (checked out into a separate directory) or **any existing Git repository of your own**:
+`main` holds the `DepVac` codebase (`src/`, `tests/`, docs, and configuration). Two standalone orphan branches are also available strictly as optional sample targets—`DepVac` inspects whatever target directory is passed dynamically with no special-case branch logic:
 
-* **`fixture/clean-baseline`** — Clean npm lockfile (`zod`, `smol-toml`), valid `.depvac-pins.json`, benign `.cursorrules` / `AGENTS.md`, and `src/work-in-progress.ts` (`FINALIZE_CLEAN`, `0` worktrees).
-* **`fixture/infected-multivector`** — 100% synthetic multi-vector target combining vulnerable npm/PyPI pins (`lodash`, `minimist`, `requests`, `urllib3`), `.mcp.json` rug-pull drift + an unpinned MCP server, multi-signal poisoned `.cursorrules` & `CLAUDE.md`, and `src/active-feature.ts` (`ALLOW_LOCAL_REMEDIATION` → `FINALIZE_VACCINATED` in an isolated `git worktree`).
+* **`fixture/clean-baseline`** — Optional sample branch representing a clean project baseline for testing (`package.json`, `package-lock.json`, matching `.mcp.json` / `.depvac-pins.json`, benign `.cursorrules` / `AGENTS.md`, and `src/work-in-progress.ts`).
+* **`fixture/infected-multivector`** — Optional sample branch containing synthetic, inert test cases across dependencies (`package-lock.json`, `requirements.txt`), MCP configuration (`.mcp.json` vs `.depvac-pins.json`), AI instruction files (`.cursorrules`, `CLAUDE.md`), and `src/active-feature.ts` for testing detection and isolated `git worktree` remediation.
+
+Using these branches is optional—you can clone either one into a separate directory to run a quick sample scan, or point `DepVac` directly at any Git repository of your own:
 
 ```bash
-# Clone either optional fixture branch into a separate folder and optionally dirty a WIP file
+# Clone either optional fixture branch into a separate folder to test as a target repo
 git clone --branch fixture/infected-multivector https://github.com/shinchxn/depvac.git ../depvac-infected-target
 npx tsx src/index.ts scan ../depvac-infected-target --mode live --monitor-port 4317 --hold-monitor
 
-# Or point DepVac directly at any Git repository on your machine
+# Or point DepVac directly at any Git repository of your own
 npx tsx src/index.ts scan /path/to/your-repo --mode live --monitor-port 4317 --hold-monitor
 ```
 
