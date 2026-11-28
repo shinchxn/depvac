@@ -116,7 +116,7 @@ describe("DepVac Core Contracts (Zod v4)", () => {
       run_id: "run-001",
       stage: "INGEST_TRIGGER",
       event: "RUN_STARTED",
-      payload: { mode: "mock" },
+      payload: { mode: "live" },
       prev_hash: "GENESIS",
       entry_hash: "a".repeat(64),
     });
@@ -124,13 +124,20 @@ describe("DepVac Core Contracts (Zod v4)", () => {
   });
 
   it("parses DepVacConfig fail-closed on missing live key or over-budget caps", () => {
-    const mockCfg = parseDepVacConfig({
-      DEPVAC_LLM_MODE: "mock",
+    const ollamaCfg = parseDepVacConfig({
+      DEPVAC_LLM_MODE: "ollama",
       DEPVAC_LLM_BASE_URL: "",
       DEPVAC_LLM_API_KEY: "",
     });
-    assert.equal(mockCfg.DEPVAC_LLM_MODE, "mock");
-    assert.equal(mockCfg.DEPVAC_MAX_COST_USD, DEPVAC_LIMITS.MAX_COST_USD);
+    assert.equal(ollamaCfg.DEPVAC_LLM_MODE, "ollama");
+    assert.equal(ollamaCfg.DEPVAC_MAX_COST_USD, DEPVAC_LIMITS.MAX_COST_USD);
+
+    const liveCfg = parseDepVacConfig({
+      DEPVAC_LLM_MODE: "live",
+      DEPVAC_LLM_BASE_URL: "https://api.openai.com/v1",
+      DEPVAC_LLM_API_KEY: "sk-depvac-test-canary-0001",
+    });
+    assert.equal(liveCfg.DEPVAC_LLM_MODE, "live");
 
     assert.throws(() =>
       parseDepVacConfig({
@@ -141,7 +148,7 @@ describe("DepVac Core Contracts (Zod v4)", () => {
 
     assert.throws(() =>
       parseDepVacConfig({
-        DEPVAC_LLM_MODE: "mock",
+        DEPVAC_LLM_MODE: "ollama",
         DEPVAC_MAX_COST_USD: "1.00",
       }),
     );

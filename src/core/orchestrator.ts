@@ -35,6 +35,9 @@ export interface OrchestratorOptions {
   workspaceRoot: string;
   runId?: string;
   mode?: LlmMode;
+  llmBaseUrl?: string;
+  llmApiKey?: string;
+  llmModel?: string;
   monitorPort?: number;
   enableKillSwitch?: boolean;
   exitOnKill?: boolean;
@@ -62,11 +65,7 @@ export interface RunResult {
 
 function resolveMode(explicit?: LlmMode): LlmMode {
   if (explicit) return explicit;
-  const envMode = process.env.DEPVAC_LLM_MODE;
-  if (envMode === "live" || envMode === "ollama" || envMode === "mock") {
-    return envMode;
-  }
-  return "mock";
+  return process.env.DEPVAC_LLM_MODE === "ollama" ? "ollama" : "live";
 }
 
 function emitHud(quiet: boolean, stage: RunStatus, message: string): void {
@@ -403,6 +402,9 @@ export async function runDepVacScan(
       signal,
       auditTrail,
     };
+    if (options.llmBaseUrl !== undefined) qllmOpts.baseUrl = options.llmBaseUrl;
+    if (options.llmApiKey !== undefined) qllmOpts.apiKey = options.llmApiKey;
+    if (options.llmModel !== undefined) qllmOpts.model = options.llmModel;
     if (options.fetchImpl) qllmOpts.fetchImpl = options.fetchImpl;
     const qllmRes = await runQuarantinedForensics(currentBundle, qllmOpts);
     currentClaims = qllmRes.claims;

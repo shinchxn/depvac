@@ -142,12 +142,42 @@ describe("3-Stage FSM Orchestrator", () => {
         );
       }
 
+      if (url === "https://api.openai.com/v1/chat/completions") {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    claims: [
+                      {
+                        target_id: "npm:lodash@4.17.20",
+                        semantic_threat_class: "SUPPLY_CHAIN_EXFIL",
+                        blast_radius_scope: "RUNTIME_ENV",
+                        recommended_action: "PIN_VERIFIED_SAFE",
+                        evidence_quotes: ["Command Injection in lodash"],
+                        rationale: "Known OSV advisory with safe patch 4.17.21.",
+                      },
+                    ],
+                  }),
+                },
+              },
+            ],
+            usage: { prompt_tokens: 200, completion_tokens: 80, total_tokens: 280 },
+          }),
+          { status: 200 },
+        );
+      }
+
       throw new Error(`Unexpected URL: ${url}`);
     };
 
     const result = await runDepVacScan({
       workspaceRoot: repo,
-      mode: "mock",
+      mode: "live",
+      llmBaseUrl: "https://api.openai.com/v1",
+      llmApiKey: "sk-depvac-test-canary-0001",
+      llmModel: "gpt-4o-mini",
       preferDocker: false,
       enableKillSwitch: false,
       fetchImpl: mockFetch,
@@ -179,7 +209,10 @@ describe("3-Stage FSM Orchestrator", () => {
 
     const result = await runDepVacScan({
       workspaceRoot: repo,
-      mode: "mock",
+      mode: "live",
+      llmBaseUrl: "https://api.openai.com/v1",
+      llmApiKey: "sk-depvac-test-canary-0001",
+      llmModel: "gpt-4o-mini",
       preferDocker: false,
       enableKillSwitch: false,
       fetchImpl: async () => new Response("Unavailable", { status: 503 }),

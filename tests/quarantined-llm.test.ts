@@ -68,15 +68,63 @@ describe("Tool-Free Quarantined LLM Adapter (CaMeL-Lite)", () => {
     }
   });
 
-  it("synthesizes valid grounded ForensicsClaim[] in mock mode", async () => {
-    const res = await runQuarantinedForensics(makeBundle(), { mode: "mock" });
-    assert.equal(res.degraded, false);
-    assert.equal(res.callsUsed, 1);
-    assert.equal(res.tokensUsed, 0);
-    assert.equal(res.estimatedCostUsd, 0);
-    assert.equal(res.ungroundedClaimsCount, 0);
-    assert.equal(res.claims.length, 1);
-    assert.doesNotThrow(() => ForensicsClaimSchema.parse(res.claims[0]));
+  it("degrades cleanly to QLLM_DEGRADED_DETERMINISTIC_ONLY when live credentials are missing and supports ollama mode offline", async () => {
+    const degradedRes = await runQuarantinedForensics(makeBundle(), {
+      mode: "live",
+      baseUrl: "",
+      apiKey: "",
+      model: "",
+    });
+    assert.equal(degradedRes.degraded, true);
+    assert.equal(
+      degradedRes.degradationCode,
+      "QLLM_DEGRADED_DETERMINISTIC_ONLY",
+    );
+    assert.deepEqual(degradedRes.claims, []);
+    assert.equal(degradedRes.callsUsed, 0);
+
+    let calledUrl = "";
+    let capturedBody: Record<string, unknown> | null = null;
+    const ollamaFetch: typeof fetch = async (input, init) => {
+      calledUrl = String(input);
+      capturedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  claims: [
+                    {
+                      target_id: "npm:evil-pkg@1.0.0",
+                      semantic_threat_class: "SUPPLY_CHAIN_EXFIL",
+                      blast_radius_scope: "INSTALL_TIME_SECRETS",
+                      recommended_action: "BLOCK_INSTALL_ONLY",
+                      evidence_quotes: ["Postinstall runs child_process"],
+                      rationale: "Local Ollama inference verified.",
+                    },
+                  ],
+                }),
+              },
+            },
+          ],
+          usage: { prompt_tokens: 150, completion_tokens: 50, total_tokens: 200 },
+        }),
+        { status: 200 },
+      );
+    };
+
+    const ollamaRes = await runQuarantinedForensics(makeBundle(), {
+      mode: "ollama",
+      fetchImpl: ollamaFetch,
+    });
+    assert.equal(calledUrl, "http://127.0.0.1:11434/v1/chat/completions");
+    assert.ok(capturedBody);
+    assert.equal("tools" in capturedBody, false);
+    assert.equal(ollamaRes.degraded, false);
+    assert.equal(ollamaRes.estimatedCostUsd, 0);
+    assert.equal(ollamaRes.claims.length, 1);
+    assert.doesNotThrow(() => ForensicsClaimSchema.parse(ollamaRes.claims[0]));
   });
 
   it("sends zero tools/functions and drops ungrounded hallucinated target_id", async () => {

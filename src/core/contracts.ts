@@ -242,12 +242,12 @@ export const TraceEntrySchema = z.strictObject({
 });
 export type TraceEntry = z.infer<typeof TraceEntrySchema>;
 
-export const LlmModeSchema = z.enum(["mock", "ollama", "live"]);
+export const LlmModeSchema = z.enum(["ollama", "live"]);
 export type LlmMode = z.infer<typeof LlmModeSchema>;
 
 export const DepVacConfigSchema = z
   .object({
-    DEPVAC_LLM_MODE: LlmModeSchema.default("mock"),
+    DEPVAC_LLM_MODE: LlmModeSchema.default("live"),
     DEPVAC_LLM_BASE_URL: z.string().trim().default(""),
     DEPVAC_LLM_API_KEY: z.string().default(""),
     DEPVAC_LLM_MODEL: z.string().trim().default(""),

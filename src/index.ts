@@ -16,10 +16,10 @@ function printHelp(): void {
       "DepVac — Autonomous Supply-Chain & AI-Config Immunizer",
       "",
       "Usage:",
-      "  depvac scan <path> [--mode mock|ollama|live] [--monitor-port 4317] [--no-docker]",
-      "  depvac watch <path> [--mode mock|ollama|live] [--monitor-port 4317]",
+      "  depvac scan <path> [--mode live|ollama] [--monitor-port 4317] [--no-docker]",
+      "  depvac watch <path> [--mode live|ollama] [--monitor-port 4317]",
       "  depvac pin init <path>",
-      "  depvac trap-pack <dir> [--mode mock|ollama|live]",
+      "  depvac trap-pack <dir> [--mode live|ollama]",
       "  depvac verify-trace [path]",
       "  depvac --help",
       "",
@@ -44,7 +44,7 @@ function parseFlags(args: string[]): {
     const arg = args[i]!;
     if (arg === "--mode") {
       const next = args[i + 1];
-      if (next === "mock" || next === "ollama" || next === "live") {
+      if (next === "ollama" || next === "live") {
         mode = next;
         i += 1;
       } else {

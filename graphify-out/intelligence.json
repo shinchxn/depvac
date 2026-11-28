@@ -1,0 +1,36 @@
+{
+  "hotspots": [
+    {
+      "label": "runDepVacScan()",
+      "risk": 0.725,
+      "type": "FUNCTION"
+    },
+    {
+      "label": "queryOsvBatch()",
+      "risk": 0.476,
+      "type": "FUNCTION"
+    },
+    {
+      "label": "runQuarantinedForensics()",
+      "risk": 0.437,
+      "type": "FUNCTION"
+    },
+    {
+      "label": "runCli()",
+      "risk": 0.404,
+      "type": "FUNCTION"
+    },
+    {
+      "label": "resolveVerifiedSafeVersion()",
+      "risk": 0.368,
+      "type": "FUNCTION"
+    }
+  ],
+  "blast_radius": {
+    "runDepVacScan()": 33,
+    "stripNulBytes()": 22,
+    "DepVacDatabase": 16,
+    "EmergencyStopController": 15,
+    "runTrapPack()": 10
+  }
+}

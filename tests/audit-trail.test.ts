@@ -127,7 +127,7 @@ describe("Tamper-Evident AuditTrail & verify-trace", () => {
       const nestedErr = new Error(`Auth ${CANARY_BEARER}`, { cause: rootErr });
 
       trail.append("INGEST_TRIGGER", "RUN_STARTED", {
-        mode: "mock",
+        mode: "live",
         apiKey: CANARY_OPENAI,
       });
       trail.append("DETECT_DETERMINISTIC", "OSV_QUERIED", {

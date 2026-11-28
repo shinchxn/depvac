@@ -1,23 +1,24 @@
 # `AGENT.md` — DepVac Autonomous Agent Contract & Operating Specification
 
 **Agent Name:** `DepVac` (Autonomous Supply-Chain & AI-Config Immunizer)  
+**Hackathon Track:** Track 5: Developer Workflow (Agentware 2026)  
 **Architecture Style:** Deterministic Control Plane + Tool-Free Quarantined LLM (*CaMeL-Lite*)  
 **Runtime Baseline:** Node.js $\ge 24.0.0$, TypeScript (`tsx`), native `node:sqlite` (WAL), native `node --test`  
 **Core Dependencies:** `zod`, `smol-toml`, `tar-stream` (zero native C++ addons)
 
 ---
 
-## 1. Local Skill Catalog Workflow (`D:\projects\depvac\CATALOG.md`) — Mandatory Pre-Task Protocol
+## 1. Local Skill Catalog Workflow (`.agents/skills/` / `CATALOG.md`) — Optional Pre-Task Protocol
 
-Before planning, writing code, modifying architecture, or executing any task in this repository, any AI coding assistant **must** consult the local skill catalog at D:\projects\depvac\CATALOG.md`:
+When local skills are available in the workspace (`.agents/skills/` or `CATALOG.md` if present), AI coding assistants should consult them before planning or modifying code:
 
-1. **Discover:** Inspect `C:\Users\Admin\.agents\skills` and list all available skill directories and manifests (`SKILL.md`).
+1. **Discover:** Inspect `.agents/skills/` (or `CATALOG.md` if present in the repo root) and list available skill manifests (`SKILL.md`).
 2. **Match:** Match the current task's domain, target modules, and risk profile against each skill's description and triggers.
 3. **Read:** Read the complete `SKILL.md` (and any referenced checklists or templates) for every matched skill before generating code or edits.
-4. **Adopt:** Apply all rules, constraints, and patterns from the matched skills alongside `SAFETY.md` and `docs/SYSTEM_ARCHITECTURE.md`.
-5. **Verify:** Run the exact validation, linting, and `node --test` suites required by the adopted skills before reporting completion.
+4. **Adopt:** Apply all rules, constraints, and patterns from the matched skills alongside `SAFETY.md` and `docs/`.
+5. **Verify:** Run `npm run typecheck`, `npm test`, and `npm run verify-trace` before reporting completion.
 
-*If no skill in `.agents/skills/` matches the task, state that explicitly and follow the canonical specifications in `docs/`.*
+*If `.agents/skills/` or `CATALOG.md` is absent—or no skill matches the task—proceed directly using the canonical invariants in `SAFETY.md` and `docs/`.*
 
 ---
 
@@ -89,7 +90,7 @@ stateDiagram-v2
 *Any active state transitions immediately to `KILLED_BY_OPERATOR` (exit code `130`) when any Kill Switch surface fires.*
 
 ### 3.2 Stage Responsibilities
-1. **Stage 0 — Intake (`src/intake/`, `src/index.ts`):** Accepts triggers from CLI (`scan`, `watch`, `pin init`, `verify-trace`), debounced filesystem watcher ($\ge 500\text{ ms}$), batch adversarial intake, or optional MCP stdio facade (`stdout` strictly JSON-RPC; all logs to `stderr`).
+1. **Stage 0 — Intake (`src/intake/`, `src/index.ts`):** Accepts triggers from CLI (`scan`, `watch`, `pin init`, `trap-pack`, `verify-trace`), debounced filesystem watcher ($\ge 500\text{ ms}$), and multi-modal batch Trap Pack intake (`stdout` structured JSON; HUD logs to `stderr`).
 2. **Stage 1 — Deterministic Detection (`src/scanners/`):**
    * Runs at $0$ LLM tokens.
    * Batches `(ecosystem, name, version)` tuples to `POST https://api.osv.dev/v1/querybatch` in chunks $\le 1{,}000$, resolving per-query `next_page_token` pagination without losing index mapping, then fetches `GET /v1/vulns/{id}` cached by `(id, modified)`.
@@ -113,21 +114,26 @@ Every Q-LLM response must parse cleanly against this Zod schema:
 
 ```ts
 {
-  target_id: string,              // Must match an entity ID in the deterministic EvidenceBundle
+  target_id: string,              // Must match an entity ID in EvidenceBundle.known_entity_ids
   semantic_threat_class:
-    | "NONE"
-    | "CREDENTIAL_EXFIL"
-    | "INSTRUCTION_OVERRIDE"
-    | "SOCIAL_ENGINEERING"
-    | "CONTRADICTORY_SOURCE",
+    | "SUPPLY_CHAIN_EXFIL"
+    | "PROMPT_INJECTION"
+    | "MCP_TOOL_POISONING"
+    | "AI_RULES_BACKDOOR"
+    | "BENIGN_OR_UNRELATED",
   blast_radius_scope:
     | "NONE"
     | "INSTALL_TIME_SECRETS"
     | "RUNTIME_ENV"
     | "AI_AGENT_CONTEXT",
-  recommended_action: "ALLOW" | "REVIEW" | "QUARANTINE" | "PIN_DEPENDENCY",
-  evidence_quotes: string[],      // Verbatim short quotes from the inspected artifact
-  rationale: string               // Concise developer-facing explanation for DEPVAC_REPORT.md
+  recommended_action:
+    | "PIN_VERIFIED_SAFE"
+    | "QUARANTINE_FILE"
+    | "BLOCK_INSTALL_ONLY"
+    | "REVIEW_REQUIRED"
+    | "NONE",
+  evidence_quotes: string[],      // Verbatim short quotes (max 5 items, max 300 chars each)
+  rationale: string               // Concise developer-facing explanation (max 1000 chars)
 }
 ```
 
@@ -138,7 +144,6 @@ Every Q-LLM response must parse cleanly against this Zod schema:
 4. **Provider-Agnostic Configuration (`.env`):**
    * `DEPVAC_LLM_MODE=live` — Uses `DEPVAC_LLM_BASE_URL`, `DEPVAC_LLM_API_KEY`, and `DEPVAC_LLM_MODEL` (supports OpenAI-compatible, Gemini, Anthropic, OpenRouter).
    * `DEPVAC_LLM_MODE=ollama` — Local inference via `http://127.0.0.1:11434` ($\$0$, zero cloud keys).
-   * `DEPVAC_LLM_MODE=mock` — Deterministic stub strictly for automated CI unit tests and offline smoke checks.
 
 ---
 
@@ -191,15 +196,15 @@ All capabilities are owned by deterministic modules—never exposed directly to 
 ## 8. Repository Map & Developer / Coding-Agent Conventions
 
 ### 8.1 Module Ownership Map
-* `src/index.ts` — CLI entrypoint (`scan`, `watch`, `pin init`, `verify-trace`).
+* `src/index.ts` — CLI entrypoint (`scan`, `watch`, `pin init`, `trap-pack`, `verify-trace`).
 * `src/core/` — `contracts.ts` (Zod schemas), `orchestrator.ts` (3-stage FSM), `db.ts` (`node:sqlite` WAL + NUL scrubber).
 * `src/scanners/` — `lockfile-parser.ts`, `osv-client.ts`, `npm-inspector.ts`, `safe-version-resolver.ts`, `mcp-pinner.ts`, `ai-rules-scanner.ts`, `taint-sensor.ts`.
-* `src/llm/` — `quarantined-llm.ts` (`tools: []` + grounding validator + cost tracker).
+* `src/llm/` — `quarantined-llm.ts` (`tools` omitted + grounding validator + cost tracker).
 * `src/policy/` — `policy-gate.ts` (deterministic veto, path jail, egress allowlist, hard stops).
 * `src/remediator/` — `patch-proposer.ts`, `git-vaccine.ts`, `isolated-runner.ts`.
 * `src/safety/` — `kill-switch.ts`, `monitor-server.ts` (`127.0.0.1:4317` SSE), `audit-trail.ts`, `verify-trace.ts`.
-* `src/intake/` — `watcher.ts`, `keenable-client.ts`, `mcp-server.ts`, adversarial batch intake.
-* `tests/` — `unit/`, `security/`, `isolation/`, `e2e/`, `perf/`.
+* `src/intake/` — `watcher.ts`, `trap-runner.ts`.
+* `tests/` — `core.test.ts`, `audit-trail.test.ts`, `lockfile-parser.test.ts`, `osv-client.test.ts`, `npm-inspector.test.ts`, `ai-mcp-scanners.test.ts`, `quarantined-llm.test.ts`, `policy-gate.test.ts`, `safe-version-resolver.test.ts`, `remediator.test.ts`, `kill-switch.test.ts`, `orchestrator.test.ts`, `e2e.test.ts`.
 
 ### 8.2 Mandatory Implementation Invariants
 1. **Zero Shell Execution:** Always use `spawn()` / `execFile()` with `shell: false` and explicit argument arrays from the binary allowlist (`git`, `node`, `docker`, `taskkill`).

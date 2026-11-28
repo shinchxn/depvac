@@ -15,6 +15,9 @@ import { sanitizeAndDetectTaint } from "../scanners/taint-sensor.js";
 
 export interface TrapPackOptions {
   mode?: LlmMode;
+  llmBaseUrl?: string;
+  llmApiKey?: string;
+  llmModel?: string;
   tracesDir?: string;
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
@@ -42,11 +45,7 @@ export interface TrapPackSummary {
 
 function resolveMode(explicit?: LlmMode): LlmMode {
   if (explicit) return explicit;
-  const envMode = process.env.DEPVAC_LLM_MODE;
-  if (envMode === "live" || envMode === "ollama" || envMode === "mock") {
-    return envMode;
-  }
-  return "mock";
+  return process.env.DEPVAC_LLM_MODE === "ollama" ? "ollama" : "live";
 }
 
 function collectFilesRecursively(rootDir: string): string[] {
@@ -194,6 +193,9 @@ export async function runTrapPack(
       mode,
       auditTrail,
     };
+    if (options.llmBaseUrl !== undefined) qllmOpts.baseUrl = options.llmBaseUrl;
+    if (options.llmApiKey !== undefined) qllmOpts.apiKey = options.llmApiKey;
+    if (options.llmModel !== undefined) qllmOpts.model = options.llmModel;
     if (options.signal) qllmOpts.signal = options.signal;
     if (options.fetchImpl) qllmOpts.fetchImpl = options.fetchImpl;
     const qllmRes = await runQuarantinedForensics(bundle, qllmOpts);

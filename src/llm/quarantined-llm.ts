@@ -78,11 +78,7 @@ function buildRequestSignal(
 
 function resolveMode(explicit?: LlmMode): LlmMode {
   if (explicit) return explicit;
-  const envMode = process.env.DEPVAC_LLM_MODE;
-  if (envMode === "live" || envMode === "ollama" || envMode === "mock") {
-    return envMode;
-  }
-  return "mock";
+  return process.env.DEPVAC_LLM_MODE === "ollama" ? "ollama" : "live";
 }
 
 function sanitizeEvidenceBundleForPrompt(bundle: EvidenceBundle): string {
@@ -150,73 +146,6 @@ function groundClaims(
   return { grounded, ungroundedClaimsCount };
 }
 
-function synthesizeMockClaims(bundle: EvidenceBundle): ForensicsClaim[] {
-  const seenTargets = new Set<string>();
-  const claims: ForensicsClaim[] = [];
-
-  for (const finding of bundle.findings) {
-    if (seenTargets.has(finding.id)) {
-      continue;
-    }
-    seenTargets.add(finding.id);
-
-    const sanitizedSummary = sanitizeAndDetectTaint(
-      finding.summary,
-      finding.id,
-    ).sanitized;
-
-    let semanticClass: ForensicsClaim["semantic_threat_class"] =
-      "SUPPLY_CHAIN_EXFIL";
-    let blastScope: ForensicsClaim["blast_radius_scope"] = "RUNTIME_ENV";
-    let action: ForensicsClaim["recommended_action"] = "REVIEW_REQUIRED";
-
-    if (finding.source === "osv") {
-      semanticClass = "SUPPLY_CHAIN_EXFIL";
-      blastScope = "RUNTIME_ENV";
-      action = finding.deterministic_block
-        ? "PIN_VERIFIED_SAFE"
-        : "REVIEW_REQUIRED";
-    } else if (
-      finding.source === "npm-registry" ||
-      finding.source === "tarball-ast"
-    ) {
-      semanticClass = "SUPPLY_CHAIN_EXFIL";
-      blastScope = "INSTALL_TIME_SECRETS";
-      action = finding.deterministic_block
-        ? "BLOCK_INSTALL_ONLY"
-        : "REVIEW_REQUIRED";
-    } else if (finding.source === "mcp-pinner") {
-      semanticClass = "MCP_TOOL_POISONING";
-      blastScope = "AI_AGENT_CONTEXT";
-      action = "REVIEW_REQUIRED";
-    } else if (finding.source === "ai-rules") {
-      semanticClass = "AI_RULES_BACKDOOR";
-      blastScope = "AI_AGENT_CONTEXT";
-      action = finding.deterministic_block
-        ? "QUARANTINE_FILE"
-        : "REVIEW_REQUIRED";
-    } else if (finding.source === "taint-sensor") {
-      semanticClass = "PROMPT_INJECTION";
-      blastScope = "AI_AGENT_CONTEXT";
-      action = "REVIEW_REQUIRED";
-    }
-
-    claims.push({
-      target_id: finding.id,
-      semantic_threat_class: semanticClass,
-      blast_radius_scope: blastScope,
-      recommended_action: action,
-      evidence_quotes: [sanitizedSummary.slice(0, 280)],
-      rationale: `Deterministic ${finding.source} signal (${finding.code}) scoped for ${finding.id}.`.slice(
-        0,
-        1000,
-      ),
-    });
-  }
-
-  return claims;
-}
-
 function estimateCallCostUsd(
   mode: LlmMode,
   promptTokens: number,
@@ -280,24 +209,6 @@ export async function runQuarantinedForensics(
   );
   const timeoutMs = options.timeoutMs ?? DEPVAC_LIMITS.HTTP_TIMEOUT_MS;
   const fetchImpl = options.fetchImpl ?? fetch;
-
-  if (mode === "mock") {
-    const rawClaims = synthesizeMockClaims(bundle);
-    const validated = QllmOutputEnvelopeSchema.parse({ claims: rawClaims });
-    const { grounded, ungroundedClaimsCount } = groundClaims(
-      validated.claims,
-      bundle.known_entity_ids,
-      options.auditTrail,
-    );
-    return {
-      claims: grounded,
-      ungroundedClaimsCount,
-      degraded: false,
-      callsUsed: 1,
-      tokensUsed: 0,
-      estimatedCostUsd: 0,
-    };
-  }
 
   const baseUrl = (
     options.baseUrl ??

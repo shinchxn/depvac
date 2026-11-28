@@ -41,7 +41,6 @@ npm install
 
 | Mode (`DEPVAC_LLM_MODE`) | API Key Required? | Cost / Run | Best For |
 | :--- | :--- | :--- | :--- |
-| **`mock`** | None | $\$0.00$ | Automated CI tests & instant $< 2\text{ min}$ offline smoke check. |
 | **`ollama`** | None (local Ollama on `127.0.0.1:11434`) | $\$0.00$ | Real local LLM inference with zero cloud keys. |
 | **`live`** | $1$ key (`DEPVAC_LLM_API_KEY` — OpenAI-compatible, Gemini, Anthropic, or OpenRouter) | $\approx \$0.001\text{--}\$0.003$ *(hard cap $\$0.05/\text{session}$)* | Full production/demo runs with cloud LLM reasoning. |
 
