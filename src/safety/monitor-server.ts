@@ -938,7 +938,9 @@ function buildDashboardHtml(port: number): string {
       query: "",
       entries: [],
       killed: false,
-      degraded: false
+      degraded: false,
+      disconnected: false,
+      activeRunId: null
     };
 
     const el = {
@@ -1100,7 +1102,61 @@ function buildDashboardHtml(port: number): string {
         " | Worktree cleanup & trace flush complete";
     }
 
+    function resetRunState(resetMetrics) {
+      state.killed = false;
+      state.degraded = false;
+      el.connPill.className = "pill pill-ok mono";
+      el.connText.textContent = "SSE: LIVE";
+      el.sidebarStatus.classList.remove("halted");
+      el.sidebarStatusText.textContent = "System Online";
+      el.killBtn.disabled = false;
+      el.killBtn.className = "kill-btn";
+      el.killBtn.removeAttribute("style");
+      el.killBtnText.textContent = "EMERGENCY KILL";
+      el.killedBanner.classList.remove("visible");
+      el.killedLatency.textContent = "LATENCY: --";
+      el.killedDetail.textContent = "Worktree cleanup & trace flush complete";
+      el.degradedBanner.classList.remove("visible");
+      el.degradedDetail.textContent =
+        "Tool-free Q-LLM unavailable or failed schema validation; deterministic scanners and PolicyGate remain active.";
+      el.qllmPill.className = "pill pill-neutral mono";
+      el.qllmText.textContent = "Q-LLM: STANDBY";
+      el.stageCard.classList.remove("is-killed", "is-active");
+      if (resetMetrics) {
+        el.stage.textContent = "WAITING";
+        el.runMeta.textContent = "No active run";
+        el.pids.textContent = "0";
+        el.tokens.textContent = "0 / " + MAX_TOKENS;
+        el.tokensBar.style.width = "0%";
+        el.tokensBar.style.background = "";
+        el.tokensPct.textContent = "0%";
+        el.cost.textContent = "$0.0000 / $" + MAX_COST.toFixed(2);
+        el.policyMeta.textContent = "Decision: PENDING";
+      }
+    }
+
     function applyMetrics(eventType, data) {
+      const isKillEvent =
+        eventType === "KILL_SWITCH_EXECUTED" || data.stage === "KILLED_BY_OPERATOR";
+      const incomingRunId =
+        typeof data.runId === "string" && data.runId.length > 0 ? data.runId : null;
+      const isIngestTrigger =
+        eventType === "INGEST_TRIGGER" ||
+        data.stage === "INGEST_TRIGGER" ||
+        data.event === "INGEST_TRIGGER" ||
+        data.type === "INGEST_TRIGGER";
+      const isNewRunId =
+        incomingRunId !== null &&
+        ((state.activeRunId !== null && incomingRunId !== state.activeRunId) ||
+          (state.activeRunId === null && (state.killed || state.degraded)));
+
+      if (!isKillEvent && (isIngestTrigger || isNewRunId)) {
+        resetRunState(true);
+        state.activeRunId = incomingRunId;
+      } else if (incomingRunId !== null) {
+        state.activeRunId = incomingRunId;
+      }
+
       if (data.stage) {
         el.stage.textContent = data.stage;
         if (!state.killed) {
@@ -1298,14 +1354,24 @@ function buildDashboardHtml(port: number): string {
 
     const es = new EventSource("/api/events");
     es.onopen = () => {
-      el.connPill.className = "pill pill-ok mono";
-      el.connText.textContent = "SSE: LIVE";
+      if (state.killed || state.degraded || state.disconnected) {
+        state.activeRunId = null;
+        resetRunState(true);
+      } else {
+        el.connPill.className = "pill pill-ok mono";
+        el.connText.textContent = "SSE: LIVE";
+        el.sidebarStatus.classList.remove("halted");
+        el.sidebarStatusText.textContent = "System Online";
+      }
+      state.disconnected = false;
     };
     es.onerror = () => {
+      state.disconnected = true;
       el.connPill.className = state.killed ? "pill pill-warn mono" : "pill pill-neutral mono";
       el.connText.textContent = state.killed ? "SSE: HALTED" : "SSE: RECONNECTING";
     };
     es.onmessage = (ev) => recordEvent("MESSAGE", ev.data);
+    es.addEventListener("INGEST_TRIGGER", (ev) => recordEvent("INGEST_TRIGGER", ev.data));
     es.addEventListener("STATE_UPDATE", (ev) => recordEvent("STATE_UPDATE", ev.data));
     es.addEventListener("KILL_SWITCH_EXECUTED", (ev) => recordEvent("KILL_SWITCH_EXECUTED", ev.data));
     es.addEventListener("QLLM_DEGRADED_DETERMINISTIC_ONLY", (ev) =>

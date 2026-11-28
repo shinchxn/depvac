@@ -5,6 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
+import vm from "node:vm";
 import { AuditTrail } from "../src/safety/audit-trail.js";
 import { EmergencyStopController } from "../src/safety/kill-switch.js";
 import { LiveMonitorServer } from "../src/safety/monitor-server.js";
@@ -118,6 +119,9 @@ describe("4-Surface OS Process-Tree Kill Switch & Live SSE Monitor", () => {
       assert.equal(dashRes.status, 200);
       const html = await dashRes.text();
       assert.ok(html.includes("EMERGENCY KILL SWITCH"));
+      assert.ok(html.includes("EMERGENCY KILL"));
+      assert.ok(html.includes("SSE: LIVE"));
+      assert.ok(html.includes("System Online"));
       assert.ok(html.includes("KILLED_BY_OPERATOR"));
       assert.ok(html.includes("QLLM_DEGRADED_DETERMINISTIC_ONLY"));
       assert.ok(html.includes('data-filter="ALL"'));
@@ -210,6 +214,198 @@ describe("4-Surface OS Process-Tree Kill Switch & Live SSE Monitor", () => {
       assert.ok(text.includes("FINALIZE_CLEAN"));
       assert.ok(text.includes("[REDACTED]"));
       assert.ok(!text.includes("sk-proj-should-redact"));
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it("resets dashboard kill switch, banners, SSE pill, and sidebar status on SSE reconnect or new scan run", async () => {
+    const controller = new EmergencyStopController();
+    const server = new LiveMonitorServer({
+      port: 0,
+      killSwitch: controller,
+      exitOnKill: false,
+    });
+    const { url } = await server.start();
+
+    try {
+      const dashRes = await fetch(`${url}/`);
+      assert.equal(dashRes.status, 200);
+      const html = await dashRes.text();
+      const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+      assert.ok(scriptMatch?.[1], "Expected inline dashboard <script>");
+
+      const makeClassList = (initial = "") => {
+        const set = new Set(initial.split(/\s+/).filter(Boolean));
+        return {
+          add: (...cls: string[]) => cls.forEach((c) => set.add(c)),
+          remove: (...cls: string[]) => cls.forEach((c) => set.delete(c)),
+          toggle: (c: string, force?: boolean) => {
+            if (force === true) set.add(c);
+            else if (force === false) set.delete(c);
+            else if (set.has(c)) set.delete(c);
+            else set.add(c);
+          },
+          contains: (c: string) => set.has(c),
+        };
+      };
+
+      const makeNode = (id = "", initialClass = ""): any => {
+        const attrs = new Map<string, string>();
+        let cls = initialClass;
+        const classList = makeClassList(initialClass);
+        const node: any = {
+          id,
+          disabled: false,
+          value: "",
+          textContent: "",
+          scrollTop: 0,
+          scrollHeight: 0,
+          style: {},
+          children: [],
+          classList,
+          get className() {
+            return cls;
+          },
+          set className(next: string) {
+            cls = next;
+            const fresh = makeClassList(next);
+            node.classList.add = fresh.add;
+            node.classList.remove = fresh.remove;
+            node.classList.toggle = fresh.toggle;
+            node.classList.contains = fresh.contains;
+          },
+          addEventListener: () => {},
+          querySelectorAll: () => [],
+          appendChild: (c: any) => node.children.push(c),
+          replaceChildren: () => {
+            node.children.length = 0;
+          },
+          setAttribute: (k: string, v: string) => attrs.set(k, v),
+          getAttribute: (k: string) => attrs.get(k) ?? null,
+          removeAttribute: (k: string) => attrs.delete(k),
+        };
+        return node;
+      };
+
+      const elements = new Map<string, any>([
+        ["killBtn", makeNode("killBtn", "kill-btn")],
+        ["killBtnText", (() => { const n = makeNode("killBtnText"); n.textContent = "EMERGENCY KILL"; return n; })()],
+        ["killedBanner", makeNode("killedBanner", "banner banner-killed")],
+        ["degradedBanner", makeNode("degradedBanner", "banner banner-degraded")],
+        ["connPill", makeNode("connPill", "pill pill-neutral mono")],
+        ["connText", (() => { const n = makeNode("connText"); n.textContent = "SSE: CONNECTING"; return n; })()],
+        ["sidebarStatus", makeNode("sidebarStatus", "status-line")],
+        ["sidebarStatusText", (() => { const n = makeNode("sidebarStatusText"); n.textContent = "System Online"; return n; })()],
+      ]);
+
+      let activeEs: any = null;
+      class MockEventSource {
+        listeners = new Map<string, Array<(ev: { data: string }) => void>>();
+        onopen: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        onmessage: ((ev: { data: string }) => void) | null = null;
+        constructor(_url: string) {
+          activeEs = this;
+        }
+        addEventListener(type: string, cb: (ev: { data: string }) => void) {
+          const list = this.listeners.get(type) ?? [];
+          list.push(cb);
+          this.listeners.set(type, list);
+        }
+        emit(type: string, payload: unknown) {
+          const ev = { data: JSON.stringify(payload) };
+          if (type === "MESSAGE") {
+            this.onmessage?.(ev);
+            return;
+          }
+          for (const cb of this.listeners.get(type) ?? []) {
+            cb(ev);
+          }
+        }
+      }
+
+      const sandbox: Record<string, unknown> = {
+        EventSource: MockEventSource,
+        fetch: async () => ({ text: async () => "{}" }),
+        document: {
+          getElementById: (id: string) => {
+            if (!elements.has(id)) elements.set(id, makeNode(id));
+            return elements.get(id);
+          },
+          createElement: (tag: string) => makeNode(tag),
+        },
+      };
+
+      vm.runInNewContext(scriptMatch[1], sandbox);
+      assert.ok(activeEs);
+
+      const getEl = (id: string) => elements.get(id)!;
+
+      // 1. Connect and simulate kill + degraded state in run-1
+      activeEs.onopen?.();
+      assert.equal(getEl("connText").textContent, "SSE: LIVE");
+      assert.equal(getEl("sidebarStatusText").textContent, "System Online");
+
+      activeEs.emit("STATE_UPDATE", { runId: "run-1", stage: "INGEST_TRIGGER", activePids: 1 });
+      activeEs.emit("QLLM_DEGRADED_DETERMINISTIC_ONLY", {
+        runId: "run-1",
+        reason: "API_UNAVAILABLE",
+      });
+      activeEs.emit("KILL_SWITCH_EXECUTED", {
+        surface: "DASHBOARD_API",
+        latency_ms: 42,
+        killed_pids: [101],
+      });
+
+      assert.equal(getEl("killBtn").disabled, true);
+      assert.equal(getEl("killBtnText").textContent, "KILL ENGAGED");
+      assert.equal(getEl("killedBanner").classList.contains("visible"), true);
+      assert.equal(getEl("degradedBanner").classList.contains("visible"), true);
+      assert.equal(getEl("sidebarStatusText").textContent, "System Halted");
+      assert.equal(getEl("sidebarStatus").classList.contains("halted"), true);
+
+      // 2. Simulate server restart on same port: onerror -> onopen
+      activeEs.onerror?.();
+      assert.equal(getEl("connText").textContent, "SSE: HALTED");
+
+      activeEs.onopen?.();
+      assert.equal(getEl("killBtn").disabled, false);
+      assert.equal(getEl("killBtn").className, "kill-btn");
+      assert.equal(getEl("killBtnText").textContent, "EMERGENCY KILL");
+      assert.equal(getEl("killedBanner").classList.contains("visible"), false);
+      assert.equal(getEl("degradedBanner").classList.contains("visible"), false);
+      assert.equal(getEl("connText").textContent, "SSE: LIVE");
+      assert.equal(getEl("sidebarStatusText").textContent, "System Online");
+      assert.equal(getEl("sidebarStatus").classList.contains("halted"), false);
+
+      // 3. Simulate same-connection new run starting via onmessage INGEST_TRIGGER after kill
+      activeEs.emit("QLLM_DEGRADED_DETERMINISTIC_ONLY", {
+        runId: "run-2",
+        reason: "TIMEOUT",
+      });
+      activeEs.emit("KILL_SWITCH_EXECUTED", {
+        surface: "DASHBOARD_API",
+        latency_ms: 35,
+        killed_pids: [202],
+      });
+      assert.equal(getEl("killBtn").disabled, true);
+      assert.equal(getEl("killedBanner").classList.contains("visible"), true);
+      assert.equal(getEl("degradedBanner").classList.contains("visible"), true);
+
+      activeEs.emit("MESSAGE", {
+        runId: "run-3",
+        stage: "INGEST_TRIGGER",
+        activePids: 0,
+      });
+      assert.equal(getEl("killBtn").disabled, false);
+      assert.equal(getEl("killBtn").className, "kill-btn");
+      assert.equal(getEl("killBtnText").textContent, "EMERGENCY KILL");
+      assert.equal(getEl("killedBanner").classList.contains("visible"), false);
+      assert.equal(getEl("degradedBanner").classList.contains("visible"), false);
+      assert.equal(getEl("connText").textContent, "SSE: LIVE");
+      assert.equal(getEl("sidebarStatusText").textContent, "System Online");
+      assert.equal(getEl("stage").textContent, "INGEST_TRIGGER");
     } finally {
       await server.stop();
     }
