@@ -19,128 +19,355 @@ function buildDashboardHtml(port: number): string {
   <title>DepVac Live Safety Monitor</title>
   <style>
     :root {
-      --bg: #0b0f14;
-      --surface: #11161d;
-      --surface-alt: #161c24;
-      --border: #242d3a;
-      --border-strong: #334155;
-      --text: #e6edf3;
-      --muted: #8b949e;
-      --emerald: #10b981;
-      --emerald-bg: #06281e;
-      --emerald-border: #115e46;
-      --amber: #f59e0b;
-      --amber-bg: #271a06;
-      --amber-border: #78480a;
-      --rose: #f43f5e;
-      --rose-bg: #2a0a12;
-      --rose-border: #881337;
-      --slate-bg: #1c2430;
+      --bg: #0b0c0f;
+      --sidebar: #0e1014;
+      --surface: #14161a;
+      --surface-alt: #1a1d23;
+      --surface-hover: #20242c;
+      --border: #24272e;
+      --border-strong: #343844;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --dim: #6b7280;
+      --orange: #f97316;
+      --orange-bg: #2a170b;
+      --orange-border: #7c2d12;
+      --red: #dc2626;
+      --red-bright: #ef4444;
+      --red-bg: #280d10;
+      --red-border: #7f1d1d;
+      --amber: #d97706;
+      --amber-bright: #f59e0b;
+      --amber-bg: #271a08;
+      --amber-border: #78350f;
+      --green: #22c55e;
+      --green-bg: #0a2415;
+      --green-border: #14532d;
+      --slate-bg: #1c2028;
       --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 20px 24px 32px;
       background: var(--bg);
       color: var(--text);
       font-family: var(--sans);
       line-height: 1.45;
       -webkit-font-smoothing: antialiased;
     }
-    .shell { max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
     .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .app-layout {
+      display: flex;
+      min-height: 100vh;
+    }
+    .sidebar {
+      width: 220px;
+      flex-shrink: 0;
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      background: var(--sidebar);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 18px 0 16px;
+      z-index: 20;
+    }
+    .sidebar-brand {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding: 4px 16px 18px;
+      border-bottom: 1px solid var(--border);
+      gap: 6px;
+    }
+    .brand-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+      letter-spacing: 0.01em;
+    }
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 14px 10px;
+    }
+    .nav-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 9px 12px;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      color: var(--muted);
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+    }
+    .nav-item:hover {
+      background: var(--surface);
+      color: var(--text);
+    }
+    .nav-item.active {
+      background: var(--orange-bg);
+      color: var(--text);
+      border-color: var(--orange-border);
+      font-weight: 600;
+    }
+    .nav-item.active::before {
+      content: "";
+      position: absolute;
+      left: -10px;
+      top: 6px;
+      bottom: 6px;
+      width: 3px;
+      background: var(--orange);
+      border-radius: 0 2px 2px 0;
+    }
+    .nav-item svg {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+      color: var(--dim);
+    }
+    .nav-item.active svg {
+      color: var(--orange);
+    }
+    .sidebar-footer {
+      margin-top: auto;
+      padding: 0 12px;
+    }
+    .status-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 11px;
+    }
+    .status-line {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 600;
+      color: var(--green);
+      font-size: 12px;
+    }
+    .status-line.halted { color: var(--red-bright); }
+    .status-meta { color: var(--muted); }
+    .status-divider {
+      height: 1px;
+      background: var(--border);
+      margin: 4px 0;
+    }
+    .status-motto {
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.35;
+    }
+    .accent-bar-sm {
+      width: 28px;
+      height: 3px;
+      background: var(--orange);
+      border-radius: 2px;
+      margin-top: 2px;
+    }
+    .main-shell {
+      flex: 1;
+      margin-left: 220px;
+      min-width: 0;
+      padding: 20px 26px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
     .topbar {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 16px;
       flex-wrap: wrap;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 14px 18px;
+      padding-bottom: 4px;
     }
-    .brand h1 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: 0.01em; }
-    .subline {
-      margin-top: 4px;
+    .header-title-wrap {
+      display: flex;
+      align-items: stretch;
+      gap: 12px;
+    }
+    .header-bar {
+      width: 3px;
+      background: var(--orange);
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+    .header-title-wrap h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--text);
+    }
+    .header-sub {
+      margin-top: 2px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .actions {
       display: flex;
       align-items: center;
       gap: 10px;
       flex-wrap: wrap;
-      font-size: 12px;
-      color: var(--muted);
     }
     .pill {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 2px 8px;
-      border-radius: 4px;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
       border: 1px solid var(--border);
-      background: var(--surface-alt);
+      background: var(--surface);
       font-size: 11px;
       font-weight: 600;
       letter-spacing: 0.03em;
       text-transform: uppercase;
     }
-    .pill-ok { color: var(--emerald); background: var(--emerald-bg); border-color: var(--emerald-border); }
-    .pill-warn { color: var(--amber); background: var(--amber-bg); border-color: var(--amber-border); }
-    .pill-danger { color: var(--rose); background: var(--rose-bg); border-color: var(--rose-border); }
-    .pill-neutral { color: var(--muted); background: var(--slate-bg); border-color: var(--border); }
-    .dot { width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
-    .actions { display: flex; align-items: center; gap: 10px; }
+    .pill svg { width: 13px; height: 13px; flex-shrink: 0; }
+    .pill-ok { color: var(--green); background: var(--green-bg); border-color: var(--green-border); }
+    .pill-warn { color: var(--amber-bright); background: var(--amber-bg); border-color: var(--amber-border); }
+    .pill-danger { color: var(--red-bright); background: var(--red-bg); border-color: var(--red-border); }
+    .pill-neutral { color: var(--muted); background: var(--surface); border-color: var(--border); }
+    .pill-hidden { display: none; }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: currentColor;
+      flex-shrink: 0;
+    }
     .kill-btn {
-      background: #be123c;
-      color: #fff1f2;
-      border: 1px solid #f43f5e;
-      padding: 10px 16px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--red);
+      color: #ffffff;
+      border: 1px solid #ef4444;
+      padding: 8px 16px;
       font-family: var(--mono);
       font-size: 12px;
       font-weight: 700;
       letter-spacing: 0.04em;
-      border-radius: 5px;
+      border-radius: 6px;
       cursor: pointer;
     }
-    .kill-btn:hover:not(:disabled) { background: #9f1239; }
-    .kill-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .kill-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+    .kill-btn:hover:not(:disabled) { background: #b91c1c; }
+    .kill-btn:disabled { opacity: 0.85; cursor: not-allowed; }
     .banner {
       display: none;
       padding: 12px 16px;
-      border-radius: 6px;
+      border-radius: 8px;
       border: 1px solid var(--border);
       font-size: 13px;
     }
-    .banner.visible { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .banner-killed {
-      background: var(--rose-bg);
-      border-color: var(--rose-border);
-      color: #ffe4e6;
+    .banner.visible {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
     }
+    .banner-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .banner-icon {
+      width: 22px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+    .banner-killed {
+      background: var(--red-bg);
+      border-color: var(--red-border);
+      color: #fee2e2;
+    }
+    .banner-killed .banner-icon { color: var(--red-bright); }
     .banner-degraded {
       background: var(--amber-bg);
       border-color: var(--amber-border);
       color: #fef3c7;
     }
-    .banner-title { font-family: var(--mono); font-weight: 700; font-size: 12px; letter-spacing: 0.04em; }
-    .banner-detail { font-size: 12px; color: var(--text); opacity: 0.9; }
+    .banner-degraded .banner-icon { color: var(--amber-bright); }
+    .banner-title {
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 12px;
+      letter-spacing: 0.03em;
+    }
+    .banner-detail {
+      font-size: 12px;
+      color: var(--text);
+      opacity: 0.88;
+      margin-top: 2px;
+      word-break: break-word;
+    }
     .metrics {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 12px;
-    }
-    @media (max-width: 820px) {
-      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      gap: 14px;
     }
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 12px 14px;
+      border-left: 3px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .card-stage { border-left-color: var(--green); }
+    .card-stage.is-killed { border-left-color: var(--red); }
+    .card-stage.is-active { border-left-color: var(--orange); }
+    .card-pids { border-left-color: #4b5563; }
+    .card-tokens { border-left-color: var(--orange); }
+    .card-cost { border-left-color: #4b5563; }
+    .card-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .card-icon svg { width: 16px; height: 16px; }
+    .card-body {
+      min-width: 0;
+      flex: 1;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 4px;
     }
     .card-label {
       font-size: 11px;
@@ -149,21 +376,49 @@ function buildDashboardHtml(port: number): string {
       letter-spacing: 0.05em;
       color: var(--muted);
     }
-    .card-val { font-size: 16px; font-weight: 600; color: var(--text); word-break: break-word; }
-    .card-sub { font-size: 11px; color: var(--muted); }
+    .card-val {
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--text);
+      word-break: break-word;
+    }
+    .card-stage.is-killed .card-val { color: var(--red-bright); }
+    .card-sub {
+      font-size: 11px;
+      color: var(--dim);
+      word-break: break-word;
+    }
+    .meter-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 4px;
+    }
     .meter {
-      height: 3px;
-      width: 100%;
+      flex: 1;
+      height: 5px;
       background: var(--surface-alt);
       border: 1px solid var(--border);
-      border-radius: 2px;
+      border-radius: 999px;
       overflow: hidden;
     }
-    .meter-fill { height: 100%; width: 0%; background: var(--emerald); transition: width 150ms ease; }
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--orange);
+      border-radius: 999px;
+      transition: width 150ms ease;
+    }
+    .meter-pct {
+      font-size: 11px;
+      color: var(--muted);
+      min-width: 30px;
+      text-align: right;
+    }
     .stream-panel {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 6px;
+      border-radius: 8px;
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -174,38 +429,75 @@ function buildDashboardHtml(port: number): string {
       align-items: center;
       gap: 12px;
       flex-wrap: wrap;
-      padding: 10px 14px;
-      background: var(--surface-alt);
+      padding: 12px 16px;
+      background: var(--surface);
       border-bottom: 1px solid var(--border);
     }
-    .filters { display: flex; gap: 6px; flex-wrap: wrap; }
+    .filters { display: flex; gap: 8px; flex-wrap: wrap; }
     .filter-btn {
-      background: var(--surface);
+      background: var(--surface-alt);
       color: var(--muted);
       border: 1px solid var(--border);
-      padding: 4px 10px;
-      border-radius: 4px;
-      font-family: var(--mono);
-      font-size: 11px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-family: var(--sans);
+      font-size: 12px;
       font-weight: 600;
       cursor: pointer;
     }
     .filter-btn:hover { border-color: var(--border-strong); color: var(--text); }
     .filter-btn.active {
-      background: var(--slate-bg);
-      color: var(--text);
-      border-color: var(--border-strong);
+      background: var(--orange);
+      color: #ffffff;
+      border-color: var(--orange);
     }
+    .stream-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .search-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .search-wrap svg {
+      position: absolute;
+      left: 10px;
+      width: 14px;
+      height: 14px;
+      color: var(--dim);
+      pointer-events: none;
+    }
+    .search-input {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px 6px 30px;
+      font-family: var(--sans);
+      font-size: 12px;
+      width: 210px;
+      outline: none;
+    }
+    .search-input::placeholder { color: var(--dim); }
+    .search-input:focus { border-color: var(--orange); }
     .clear-btn {
-      background: transparent;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface-alt);
       color: var(--muted);
       border: 1px solid var(--border);
-      padding: 4px 10px;
-      border-radius: 4px;
-      font-family: var(--mono);
-      font-size: 11px;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 500;
       cursor: pointer;
     }
+    .clear-btn svg { width: 13px; height: 13px; }
     .clear-btn:hover { color: var(--text); border-color: var(--border-strong); }
     .event-list {
       min-height: 320px;
@@ -214,8 +506,11 @@ function buildDashboardHtml(port: number): string {
       display: flex;
       flex-direction: column;
     }
+    .event-list.expanded {
+      max-height: calc(100vh - 230px);
+    }
     .empty-state {
-      padding: 48px 20px;
+      padding: 52px 20px;
       text-align: center;
       color: var(--muted);
       font-size: 13px;
@@ -223,19 +518,20 @@ function buildDashboardHtml(port: number): string {
     .empty-state strong { display: block; color: var(--text); font-weight: 600; margin-bottom: 6px; }
     .event-row {
       display: grid;
-      grid-template-columns: 92px 74px minmax(0, 1fr);
+      grid-template-columns: 92px 74px minmax(0, 1fr) auto;
       gap: 12px;
-      align-items: start;
-      padding: 10px 14px;
+      align-items: center;
+      padding: 11px 16px;
       border-bottom: 1px solid var(--border);
       font-size: 12px;
     }
+    .event-row:hover { background: var(--surface-alt); }
     .event-row:last-child { border-bottom: none; }
-    .ev-time { color: var(--muted); font-size: 11px; padding-top: 2px; }
+    .ev-time { color: var(--muted); font-size: 11px; }
     .ev-badge {
       display: inline-block;
       text-align: center;
-      padding: 2px 6px;
+      padding: 2px 7px;
       border-radius: 4px;
       border: 1px solid var(--border);
       font-size: 10px;
@@ -243,14 +539,14 @@ function buildDashboardHtml(port: number): string {
       letter-spacing: 0.04em;
     }
     .badge-STATE { color: #cbd5e1; background: var(--slate-bg); border-color: var(--border-strong); }
-    .badge-SCAN { color: var(--amber); background: var(--amber-bg); border-color: var(--amber-border); }
-    .badge-POLICY { color: var(--emerald); background: var(--emerald-bg); border-color: var(--emerald-border); }
-    .badge-KILL { color: var(--rose); background: var(--rose-bg); border-color: var(--rose-border); }
-    .ev-main { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+    .badge-SCAN { color: var(--orange); background: var(--orange-bg); border-color: var(--orange-border); }
+    .badge-POLICY { color: var(--green); background: var(--green-bg); border-color: var(--green-border); }
+    .badge-KILL { color: var(--red-bright); background: var(--red-bg); border-color: var(--red-border); }
+    .ev-main { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
     .ev-title { font-weight: 600; color: var(--text); word-break: break-word; }
     .ev-meta {
       display: flex;
-      gap: 10px;
+      gap: 8px;
       flex-wrap: wrap;
       font-size: 11px;
       color: var(--muted);
@@ -258,120 +554,450 @@ function buildDashboardHtml(port: number): string {
     .ev-kv {
       background: var(--surface-alt);
       border: 1px solid var(--border);
-      border-radius: 3px;
-      padding: 1px 6px;
+      border-radius: 4px;
+      padding: 2px 7px;
+    }
+    .ev-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      color: var(--green);
+    }
+    .ev-status.status-halted { color: var(--red-bright); }
+    .ev-status.status-degraded { color: var(--amber-bright); }
+    .info-panel {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 20px;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .info-panel.visible { display: flex; }
+    .info-panel h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .info-item {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .info-k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .info-v { font-size: 13px; color: var(--text); font-weight: 600; word-break: break-word; }
+    .is-hidden { display: none !important; }
+    @media (max-width: 1024px) {
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 820px) {
+      .sidebar {
+        position: static;
+        width: 100%;
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+        padding: 12px 14px;
+      }
+      .app-layout { flex-direction: column; }
+      .main-shell { margin-left: 0; padding: 16px; }
+      .nav-list { flex-direction: row; flex-wrap: wrap; padding: 10px 0; }
+      .nav-item { width: auto; }
+      .nav-item.active::before { display: none; }
+      .sidebar-footer { display: none; }
+      .info-grid { grid-template-columns: 1fr; }
+      .event-row { grid-template-columns: 84px 66px minmax(0, 1fr); }
+      .ev-status { display: none; }
     }
   </style>
 </head>
 <body>
-  <main class="shell">
-    <header class="topbar">
-      <div class="brand">
-        <h1>DepVac Live Safety Monitor</h1>
-        <div class="subline">
-          <span class="mono">127.0.0.1:${port}</span>
-          <span>CaMeL-Lite Control Plane</span>
+  <div class="app-layout">
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div class="sidebar-brand">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 2L4 5.5V11.5C4 16.8 7.4 21.6 12 23C16.6 21.6 20 16.8 20 11.5V5.5L12 2Z" fill="#f97316" />
+          <path d="M12 6.2L8 8V11.5C8 14.3 9.7 16.9 12 17.9C14.3 16.9 16 14.3 16 11.5V8L12 6.2Z" fill="#0e1014" />
+          <circle cx="12" cy="11.5" r="1.7" fill="#f97316" />
+        </svg>
+        <div>
+          <div class="brand-title">DepVac</div>
+          <div class="brand-sub">Safety Monitor</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="navList">
+        <button class="nav-item active" type="button" data-section="dashboard">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1" />
+            <rect x="14" y="3" width="7" height="7" rx="1" />
+            <rect x="3" y="14" width="7" height="7" rx="1" />
+            <rect x="14" y="14" width="7" height="7" rx="1" />
+          </svg>
+          <span>Dashboard</span>
+        </button>
+        <button class="nav-item" type="button" data-section="logs">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+            <line x1="8" y1="13" x2="16" y2="13" />
+            <line x1="8" y1="17" x2="14" y2="17" />
+          </svg>
+          <span>Activity Logs</span>
+        </button>
+        <button class="nav-item" type="button" data-section="policies">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            <path d="m9 12 2 2 4-4" />
+          </svg>
+          <span>Policies</span>
+        </button>
+        <button class="nav-item" type="button" data-section="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+          <span>Settings</span>
+        </button>
+        <button class="nav-item" type="button" data-section="about">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="16" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12.01" y2="8" />
+          </svg>
+          <span>About</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="status-box">
+          <div class="status-line" id="sidebarStatus">
+            <span class="dot"></span>
+            <span id="sidebarStatusText">System Online</span>
+          </div>
+          <div class="status-meta mono">v1.0.0</div>
+          <div class="status-meta mono">127.0.0.1:${port}</div>
+          <div class="status-divider"></div>
+          <div class="status-motto">Build Safer.<br />Monitor Smarter.</div>
+          <div class="accent-bar-sm"></div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-shell">
+      <header class="topbar">
+        <div class="header-title-wrap">
+          <div class="header-bar"></div>
+          <div>
+            <h1>DepVac Live Safety Monitor</h1>
+            <div class="header-sub">Real-time security &amp; policy enforcement dashboard</div>
+          </div>
+        </div>
+        <div class="actions">
           <span class="pill pill-neutral mono" id="connPill"><span class="dot"></span><span id="connText">SSE: CONNECTING</span></span>
-          <span class="pill pill-neutral mono" id="qllmPill">Q-LLM: STANDBY</span>
+          <span class="pill pill-neutral mono" id="qllmPill">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+            </svg>
+            <span id="qllmText">Q-LLM: STANDBY</span>
+          </span>
+          <button class="kill-btn" id="killBtn" type="button" aria-label="EMERGENCY KILL SWITCH">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="9" cy="12" r="1" />
+              <circle cx="15" cy="12" r="1" />
+              <path d="M8 20v2h8v-2" />
+              <path d="m12.5 17-.5-1-.5 1h1z" />
+              <path d="M16 20a2 2 0 0 0 1.56-3.25 8 8 0 1 0-11.12 0A2 2 0 0 0 8 20" />
+            </svg>
+            <span id="killBtnText">EMERGENCY KILL</span>
+          </button>
         </div>
-      </div>
-      <div class="actions">
-        <button class="kill-btn" id="killBtn" type="button">EMERGENCY KILL SWITCH</button>
-      </div>
-    </header>
+      </header>
 
-    <section class="banner banner-killed" id="killedBanner" role="alert" aria-live="assertive">
-      <div>
-        <div class="banner-title">KILLED_BY_OPERATOR — EMERGENCY HALT ENGAGED</div>
-        <div class="banner-detail mono" id="killedDetail">Process tree terminated and isolated worktrees cleaned.</div>
-      </div>
-      <span class="pill pill-danger mono" id="killedLatency">LATENCY: --</span>
-    </section>
-
-    <section class="banner banner-degraded" id="degradedBanner" role="status" aria-live="polite">
-      <div>
-        <div class="banner-title">QLLM_DEGRADED_DETERMINISTIC_ONLY</div>
-        <div class="banner-detail" id="degradedDetail">Tool-free Q-LLM unavailable or failed schema validation; deterministic scanners and PolicyGate remain strictly enforced.</div>
-      </div>
-      <span class="pill pill-warn mono">FAIL-CLOSED ACTIVE</span>
-    </section>
-
-    <section class="metrics" aria-label="Execution Metrics">
-      <div class="card">
-        <div class="card-label">FSM Stage</div>
-        <div class="card-val mono" id="stage">WAITING</div>
-        <div class="card-sub mono" id="runMeta">No active run</div>
-      </div>
-      <div class="card">
-        <div class="card-label">Active PIDs</div>
-        <div class="card-val mono" id="pids">0</div>
-        <div class="card-sub" id="pidMeta">Tracked sandbox processes</div>
-      </div>
-      <div class="card">
-        <div class="card-label">Tokens Used</div>
-        <div class="card-val mono" id="tokens">0 / 8000</div>
-        <div class="meter"><div class="meter-fill" id="tokensBar"></div></div>
-      </div>
-      <div class="card">
-        <div class="card-label">Cost (USD)</div>
-        <div class="card-val mono" id="cost">$0.0000 / $0.05</div>
-        <div class="card-sub mono" id="policyMeta">Decision: PENDING</div>
-      </div>
-    </section>
-
-    <section class="stream-panel" aria-label="Live Safety Event Stream">
-      <div class="stream-toolbar">
-        <div class="filters" id="filterBar" role="tablist" aria-label="Event category filters">
-          <button class="filter-btn active" type="button" data-filter="ALL">ALL (0)</button>
-          <button class="filter-btn" type="button" data-filter="STATE">STATE (0)</button>
-          <button class="filter-btn" type="button" data-filter="SCAN">SCAN (0)</button>
-          <button class="filter-btn" type="button" data-filter="POLICY">POLICY (0)</button>
-          <button class="filter-btn" type="button" data-filter="KILL">KILL (0)</button>
+      <section class="banner banner-killed" id="killedBanner" role="alert" aria-live="assertive">
+        <div class="banner-left">
+          <svg class="banner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+            <line x1="12" y1="9" x2="12" y2="13" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+          <div>
+            <div class="banner-title">KILLED_BY_OPERATOR — EMERGENCY HALT ENGAGED</div>
+            <div class="banner-detail mono" id="killedDetail">Worktree cleanup &amp; trace flush complete</div>
+          </div>
         </div>
-        <button class="clear-btn" id="clearBtn" type="button">CLEAR LOG</button>
-      </div>
-      <div class="event-list" id="eventList">
-        <div class="empty-state" id="emptyState">
-          <strong>Waiting for DepVac pipeline events</strong>
-          Connected to loopback <span class="mono">/api/events</span>. Run a scan or edit a watched file to stream live FSM, scan, policy, and safety telemetry.
+        <span class="pill pill-danger mono" id="killedLatency">LATENCY: --</span>
+      </section>
+
+      <section class="banner banner-degraded" id="degradedBanner" role="status" aria-live="polite">
+        <div class="banner-left">
+          <svg class="banner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="16" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12.01" y2="8" />
+          </svg>
+          <div>
+            <div class="banner-title">QLLM_DEGRADED_DETERMINISTIC_ONLY</div>
+            <div class="banner-detail" id="degradedDetail">Tool-free Q-LLM unavailable or failed schema validation; deterministic scanners and PolicyGate remain active.</div>
+          </div>
         </div>
-      </div>
-    </section>
-  </main>
+        <span class="pill pill-warn mono">FAIL-CLOSED ACTIVE</span>
+      </section>
+
+      <section class="metrics" id="metricsSection" aria-label="Execution Metrics">
+        <div class="card card-stage" id="stageCard">
+          <div class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="16 18 22 12 16 6" />
+              <polyline points="8 6 2 12 8 18" />
+            </svg>
+          </div>
+          <div class="card-body">
+            <div class="card-label">FSM Stage</div>
+            <div class="card-val mono" id="stage">WAITING</div>
+            <div class="card-sub mono" id="runMeta">No active run</div>
+          </div>
+        </div>
+
+        <div class="card card-pids">
+          <div class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="12" y1="20" x2="12" y2="10" />
+              <line x1="18" y1="20" x2="18" y2="4" />
+              <line x1="6" y1="20" x2="6" y2="16" />
+            </svg>
+          </div>
+          <div class="card-body">
+            <div class="card-label">Active PIDs</div>
+            <div class="card-val mono" id="pids">0</div>
+            <div class="card-sub" id="pidMeta">Tracked sandbox processes</div>
+          </div>
+        </div>
+
+        <div class="card card-tokens">
+          <div class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="12 2 2 7 12 12 22 7 12 2" />
+              <polyline points="2 17 12 22 22 17" />
+              <polyline points="2 12 12 17 22 12" />
+            </svg>
+          </div>
+          <div class="card-body">
+            <div class="card-label">Tokens Used</div>
+            <div class="card-val mono" id="tokens">0 / ${DEPVAC_LIMITS.MAX_TOKENS_PER_RUN}</div>
+            <div class="meter-row">
+              <div class="meter"><div class="meter-fill" id="tokensBar"></div></div>
+              <span class="meter-pct mono" id="tokensPct">0%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card card-cost">
+          <div class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="12" y1="1" x2="12" y2="23" />
+              <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+            </svg>
+          </div>
+          <div class="card-body">
+            <div class="card-label">Cost (USD)</div>
+            <div class="card-val mono" id="cost">$0.0000 / $${DEPVAC_LIMITS.MAX_COST_USD.toFixed(2)}</div>
+            <div class="card-sub mono" id="policyMeta">Decision: PENDING</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="stream-panel" id="streamPanel" aria-label="Live Safety Event Stream">
+        <div class="stream-toolbar">
+          <div class="filters" id="filterBar" role="tablist" aria-label="Event category filters">
+            <button class="filter-btn active" type="button" data-filter="ALL">All (0)</button>
+            <button class="filter-btn" type="button" data-filter="STATE">State (0)</button>
+            <button class="filter-btn" type="button" data-filter="SCAN">Scan (0)</button>
+            <button class="filter-btn" type="button" data-filter="POLICY">Policy (0)</button>
+            <button class="filter-btn" type="button" data-filter="KILL">Kill (0)</button>
+          </div>
+          <div class="stream-controls">
+            <div class="search-wrap">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <input class="search-input" id="searchInput" type="search" placeholder="Search events..." aria-label="Search events" />
+            </div>
+            <button class="clear-btn" id="clearBtn" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polyline points="3 6 5 6 21 6" />
+                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+              </svg>
+              <span>Clear Log</span>
+            </button>
+          </div>
+        </div>
+        <div class="event-list" id="eventList">
+          <div class="empty-state" id="emptyState">
+            <strong>Waiting for DepVac pipeline events</strong>
+            Connected to loopback <span class="mono">/api/events</span>. Run a scan or edit a watched file to stream live FSM, scan, policy, and safety telemetry.
+          </div>
+        </div>
+      </section>
+
+      <section class="info-panel" id="policiesPanel" aria-label="Enforced Policies">
+        <h2>PolicyGate &amp; Hard Execution Limits</h2>
+        <div class="info-grid">
+          <div class="info-item">
+            <div class="info-k">Max Tokens Per Run</div>
+            <div class="info-v mono">${DEPVAC_LIMITS.MAX_TOKENS_PER_RUN} tokens</div>
+          </div>
+          <div class="info-item">
+            <div class="info-k">Max Cost Per Run</div>
+            <div class="info-v mono">$${DEPVAC_LIMITS.MAX_COST_USD.toFixed(2)} USD</div>
+          </div>
+          <div class="info-item">
+            <div class="info-k">Q-LLM Isolation Mode</div>
+            <div class="info-v">Tool-free JSON schema only; fail-closed fallback to deterministic scanners</div>
+          </div>
+          <div class="info-item">
+            <div class="info-k">Remediation Gate</div>
+            <div class="info-v">Isolated git worktree validation required before any workspace mutation</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="info-panel" id="settingsPanel" aria-label="Monitor Settings">
+        <h2>Loopback Monitor Configuration</h2>
+        <div class="info-grid">
+          <div class="info-item">
+            <div class="info-k">Bind Address</div>
+            <div class="info-v mono">127.0.0.1:${port}</div>
+          </div>
+          <div class="info-item">
+            <div class="info-k">Telemetry Stream</div>
+            <div class="info-v mono">GET /api/events (Secret-Scrubbed SSE)</div>
+          </div>
+          <div class="info-item">
+            <div class="info-k">Emergency Kill Endpoint</div>
+            <div class="info-v mono">POST /api/kill (Strict Host &amp; Origin Guard)</div>
+          </div>
+          <div class="info-item">
+            <div class="info-k">Log Retention</div>
+            <div class="info-v mono">Up to 200 recent events in client buffer</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="info-panel" id="aboutPanel" aria-label="About DepVac">
+        <h2>DepVac Live Safety Monitor</h2>
+        <div class="info-grid">
+          <div class="info-item">
+            <div class="info-k">Version</div>
+            <div class="info-v mono">v1.0.0</div>
+          </div>
+          <div class="info-item">
+            <div class="info-k">Architecture</div>
+            <div class="info-v">CaMeL-Lite dual-layer deterministic + tool-free Q-LLM pipeline</div>
+          </div>
+          <div class="info-item">
+            <div class="info-k">Delivery</div>
+            <div class="info-v">Zero-build loopback HTML/CSS/JS with zero external dependencies</div>
+          </div>
+          <div class="info-item">
+            <div class="info-k">Safety Guarantee</div>
+            <div class="info-v">Operator kill switch terminates tracked PIDs and flushes audit trace</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
 
   <script>
     const MAX_TOKENS = ${DEPVAC_LIMITS.MAX_TOKENS_PER_RUN};
     const MAX_COST = ${DEPVAC_LIMITS.MAX_COST_USD};
+    const FILTER_LABELS = {
+      ALL: "All",
+      STATE: "State",
+      SCAN: "Scan",
+      POLICY: "Policy",
+      KILL: "Kill"
+    };
     const state = {
+      section: "dashboard",
       filter: "ALL",
+      query: "",
       entries: [],
       killed: false,
       degraded: false
     };
 
     const el = {
+      navList: document.getElementById("navList"),
+      metricsSection: document.getElementById("metricsSection"),
+      streamPanel: document.getElementById("streamPanel"),
+      policiesPanel: document.getElementById("policiesPanel"),
+      settingsPanel: document.getElementById("settingsPanel"),
+      aboutPanel: document.getElementById("aboutPanel"),
+      sidebarStatus: document.getElementById("sidebarStatus"),
+      sidebarStatusText: document.getElementById("sidebarStatusText"),
       connPill: document.getElementById("connPill"),
       connText: document.getElementById("connText"),
       qllmPill: document.getElementById("qllmPill"),
+      qllmText: document.getElementById("qllmText"),
       killBtn: document.getElementById("killBtn"),
+      killBtnText: document.getElementById("killBtnText"),
       killedBanner: document.getElementById("killedBanner"),
       killedDetail: document.getElementById("killedDetail"),
       killedLatency: document.getElementById("killedLatency"),
       degradedBanner: document.getElementById("degradedBanner"),
       degradedDetail: document.getElementById("degradedDetail"),
+      stageCard: document.getElementById("stageCard"),
       stage: document.getElementById("stage"),
       runMeta: document.getElementById("runMeta"),
       pids: document.getElementById("pids"),
       pidMeta: document.getElementById("pidMeta"),
       tokens: document.getElementById("tokens"),
       tokensBar: document.getElementById("tokensBar"),
+      tokensPct: document.getElementById("tokensPct"),
       cost: document.getElementById("cost"),
       policyMeta: document.getElementById("policyMeta"),
       filterBar: document.getElementById("filterBar"),
+      searchInput: document.getElementById("searchInput"),
       clearBtn: document.getElementById("clearBtn"),
       eventList: document.getElementById("eventList"),
       emptyState: document.getElementById("emptyState")
     };
+
+    function switchSection(section) {
+      state.section = section;
+      const items = el.navList.querySelectorAll(".nav-item");
+      for (const item of items) {
+        item.classList.toggle("active", item.getAttribute("data-section") === section);
+      }
+      el.metricsSection.classList.toggle("is-hidden", section !== "dashboard");
+      el.streamPanel.classList.toggle("is-hidden", section !== "dashboard" && section !== "logs");
+      el.eventList.classList.toggle("expanded", section === "logs");
+      el.policiesPanel.classList.toggle("visible", section === "policies");
+      el.settingsPanel.classList.toggle("visible", section === "settings");
+      el.aboutPanel.classList.toggle("visible", section === "about");
+    }
+
+    el.navList.addEventListener("click", (ev) => {
+      const btn = ev.target.closest(".nav-item");
+      if (!btn) return;
+      const next = btn.getAttribute("data-section");
+      if (next) switchSection(next);
+    });
 
     function parsePayload(raw) {
       try {
@@ -428,18 +1054,18 @@ function buildDashboardHtml(port: number): string {
         return "KILL_SWITCH_EXECUTED via " + surface + " (" + lat + ")";
       }
       if (eventType === "QLLM_DEGRADED_DETERMINISTIC_ONLY") {
-        return "QLLM_DEGRADED_DETERMINISTIC_ONLY" + (data.reason ? " — " + data.reason : "");
+        return "QLLM_DEGRADED_DETERMINISTIC_ONLY" + (data.reason ? " | " + data.reason : "");
       }
       if (data.stage) {
         let line = data.stage;
-        if (data.decision) line += " — " + data.decision;
+        if (data.decision) line += " | " + data.decision;
         if (data.effectiveSeverity) line += " (" + data.effectiveSeverity + ")";
         if (data.degradationCode === "QLLM_DEGRADED_DETERMINISTIC_ONLY") {
-          line += " [QLLM_DEGRADED_DETERMINISTIC_ONLY]";
+          line += " | QLLM_DEGRADED_DETERMINISTIC_ONLY";
         }
         return line;
       }
-      return eventType + (data.status ? " — " + data.status : "");
+      return eventType + (data.status ? " | " + data.status : "");
     }
 
     function markDegraded(reason) {
@@ -449,16 +1075,20 @@ function buildDashboardHtml(port: number): string {
         el.degradedDetail.textContent = "Degraded reason: " + reason + " Deterministic scanners and PolicyGate remain active.";
       }
       el.qllmPill.className = "pill pill-warn mono";
-      el.qllmPill.textContent = "Q-LLM: DEGRADED (DETERMINISTIC ONLY)";
+      el.qllmText.textContent = "Q-LLM: DEGRADED (Deterministic Only)";
     }
 
     function markKilled(data) {
       state.killed = true;
       el.stage.textContent = "KILLED_BY_OPERATOR";
+      el.stageCard.classList.remove("is-active");
+      el.stageCard.classList.add("is-killed");
+      el.sidebarStatus.classList.add("halted");
+      el.sidebarStatusText.textContent = "System Halted";
       el.killBtn.disabled = true;
-      el.killBtn.textContent = "KILL ENGAGED";
+      el.killBtnText.textContent = "KILL ENGAGED";
       el.killedBanner.classList.add("visible");
-      const lat = data && data.latency_ms !== undefined ? data.latency_ms + " ms" : "--";
+      const lat = data && data.latency_ms !== undefined ? data.latency_ms + " MS" : "--";
       const surface = (data && data.surface) || "DASHBOARD_API";
       const pids = Array.isArray(data && data.killed_pids) ? data.killed_pids : [];
       el.killedLatency.textContent = "LATENCY: " + lat;
@@ -471,7 +1101,14 @@ function buildDashboardHtml(port: number): string {
     }
 
     function applyMetrics(eventType, data) {
-      if (data.stage) el.stage.textContent = data.stage;
+      if (data.stage) {
+        el.stage.textContent = data.stage;
+        if (!state.killed) {
+          const isAlertStage = data.stage === "KILLED_BY_OPERATOR" || data.stage === "FINALIZE_BLOCKED";
+          el.stageCard.classList.toggle("is-killed", isAlertStage);
+          el.stageCard.classList.toggle("is-active", !isAlertStage && data.stage !== "WAITING");
+        }
+      }
       if (data.runId) el.runMeta.textContent = "Run: " + data.runId;
       if (data.workspaceRoot && !data.runId) el.runMeta.textContent = data.workspaceRoot;
       if (data.activePids !== undefined) el.pids.textContent = String(data.activePids);
@@ -481,7 +1118,8 @@ function buildDashboardHtml(port: number): string {
         el.tokens.textContent = toks + " / " + MAX_TOKENS;
         const pct = Math.min(100, Math.round((toks / MAX_TOKENS) * 100));
         el.tokensBar.style.width = pct + "%";
-        if (pct >= 85) el.tokensBar.style.background = "var(--amber)";
+        el.tokensPct.textContent = pct + "%";
+        if (pct >= 85) el.tokensBar.style.background = "var(--red-bright)";
       }
       if (data.costUsd !== undefined) {
         const usd = Number(data.costUsd) || 0;
@@ -500,7 +1138,7 @@ function buildDashboardHtml(port: number): string {
         markDegraded(data.reason || data.degradationCode);
       } else if (data.stage === "SCOPE_QLLM" && data.tokensUsed !== undefined && !state.degraded) {
         el.qllmPill.className = "pill pill-ok mono";
-        el.qllmPill.textContent = "Q-LLM: ACTIVE (TOOL-FREE)";
+        el.qllmText.textContent = "Q-LLM: ACTIVE (TOOL-FREE)";
       }
 
       if (eventType === "KILL_SWITCH_EXECUTED" || data.stage === "KILLED_BY_OPERATOR") {
@@ -518,7 +1156,8 @@ function buildDashboardHtml(port: number): string {
       const buttons = el.filterBar.querySelectorAll(".filter-btn");
       for (const btn of buttons) {
         const key = btn.getAttribute("data-filter");
-        btn.textContent = key + " (" + (counts[key] ?? 0) + ")";
+        const label = FILTER_LABELS[key] || key;
+        btn.textContent = label + " (" + (counts[key] ?? 0) + ")";
         btn.classList.toggle("active", key === state.filter);
       }
     }
@@ -567,15 +1206,47 @@ function buildDashboardHtml(port: number): string {
         mainEl.appendChild(metaEl);
       }
 
+      const statusEl = document.createElement("div");
+      statusEl.className = "ev-status";
+      let statusLabel = "Completed";
+      if (entry.primary === "KILL") {
+        statusEl.classList.add("status-halted");
+        statusLabel = "Halted";
+      } else if (d.degraded === true || d.degradationCode === "QLLM_DEGRADED_DETERMINISTIC_ONLY") {
+        statusEl.classList.add("status-degraded");
+        statusLabel = "Degraded";
+      }
+      const statusDot = document.createElement("span");
+      statusDot.className = "dot";
+      const statusText = document.createElement("span");
+      statusText.textContent = statusLabel;
+      statusEl.appendChild(statusDot);
+      statusEl.appendChild(statusText);
+
       row.appendChild(timeEl);
       row.appendChild(badgeWrap);
       row.appendChild(mainEl);
+      row.appendChild(statusEl);
       return row;
+    }
+
+    function matchesSearch(item, q) {
+      if (!q) return true;
+      const needle = q.toLowerCase();
+      if (item.summary.toLowerCase().includes(needle)) return true;
+      if (item.primary.toLowerCase().includes(needle)) return true;
+      const d = item.data || {};
+      if (typeof d.runId === "string" && d.runId.toLowerCase().includes(needle)) return true;
+      if (typeof d.stage === "string" && d.stage.toLowerCase().includes(needle)) return true;
+      if (typeof d.decision === "string" && d.decision.toLowerCase().includes(needle)) return true;
+      return false;
     }
 
     function renderEntries() {
       renderFilterCounts();
-      const visible = state.entries.filter((item) => item.groups.includes(state.filter));
+      const visible = state.entries.filter(
+        (item) => item.groups.includes(state.filter) && matchesSearch(item, state.query)
+      );
       el.eventList.replaceChildren();
       if (visible.length === 0) {
         el.emptyState.style.display = "block";
@@ -615,6 +1286,11 @@ function buildDashboardHtml(port: number): string {
       }
     });
 
+    el.searchInput.addEventListener("input", () => {
+      state.query = el.searchInput.value.trim();
+      renderEntries();
+    });
+
     el.clearBtn.addEventListener("click", () => {
       state.entries.length = 0;
       renderEntries();
@@ -623,11 +1299,11 @@ function buildDashboardHtml(port: number): string {
     const es = new EventSource("/api/events");
     es.onopen = () => {
       el.connPill.className = "pill pill-ok mono";
-      el.connText.textContent = "SSE: CONNECTED";
+      el.connText.textContent = "SSE: LIVE";
     };
     es.onerror = () => {
-      el.connPill.className = "pill pill-neutral mono";
-      el.connText.textContent = state.killed ? "SSE: HALTED" : "SSE: CLOSED / RECONNECTING";
+      el.connPill.className = state.killed ? "pill pill-warn mono" : "pill pill-neutral mono";
+      el.connText.textContent = state.killed ? "SSE: HALTED" : "SSE: RECONNECTING";
     };
     es.onmessage = (ev) => recordEvent("MESSAGE", ev.data);
     es.addEventListener("STATE_UPDATE", (ev) => recordEvent("STATE_UPDATE", ev.data));
