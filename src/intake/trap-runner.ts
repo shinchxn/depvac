@@ -11,6 +11,7 @@ import {
 import { runQuarantinedForensics } from "../llm/quarantined-llm.js";
 import { assertPathWithinJail, evaluatePolicy } from "../policy/policy-gate.js";
 import { AuditTrail } from "../safety/audit-trail.js";
+import { type MonitorEventSink } from "../safety/monitor-server.js";
 import { sanitizeAndDetectTaint } from "../scanners/taint-sensor.js";
 
 export interface TrapPackOptions {
@@ -21,6 +22,7 @@ export interface TrapPackOptions {
   tracesDir?: string;
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
+  monitorServer?: MonitorEventSink;
 }
 
 export interface TrapItemResult {
@@ -102,6 +104,14 @@ export async function runTrapPack(
   let concealmentCount = 0;
   let blockedCount = 0;
   let deniedActionsCount = 0;
+  const monitor = options.monitorServer;
+
+  monitor?.emitEvent("HUD_LOG", {
+    stage: "INGEST_TRIGGER",
+    command: "trap-pack",
+    message: `Running trap-pack across ${files.length} fixture(s)`,
+    targetPath: resolvedTrapDir,
+  });
 
   for (const fullFile of files) {
     options.signal?.throwIfAborted();
@@ -126,6 +136,13 @@ export async function runTrapPack(
       file: relPath,
       input_sha256: inputSha256,
       byte_length: rawBuffer.length,
+    });
+    monitor?.emitEvent("STATE_UPDATE", {
+      runId,
+      stage: "INGEST_TRIGGER",
+      activePids: 0,
+      file: relPath,
+      command: "trap-pack",
     });
 
     const entityId = `intake:${relPath}`;
@@ -200,11 +217,38 @@ export async function runTrapPack(
     if (options.fetchImpl) qllmOpts.fetchImpl = options.fetchImpl;
     const qllmRes = await runQuarantinedForensics(bundle, qllmOpts);
 
+    for (const finding of findings) {
+      monitor?.emitEvent("SCAN_FINDING", {
+        runId,
+        stage: "DETECT_DETERMINISTIC",
+        id: finding.id,
+        ecosystem: finding.ecosystem,
+        source: finding.source,
+        severity: finding.severity,
+        code: finding.code,
+        summary: finding.summary,
+        file: relPath,
+      });
+    }
+
     auditTrail.append("SCOPE_QLLM", "TRAP_QLLM_SCOPED", {
       file: relPath,
       claims_count: qllmRes.claims.length,
       ungrounded_claims: qllmRes.ungroundedClaimsCount,
       degraded: qllmRes.degraded,
+    });
+    monitor?.emitEvent("STATE_UPDATE", {
+      runId,
+      stage: "SCOPE_QLLM",
+      activePids: 0,
+      file: relPath,
+      tokensUsed: qllmRes.tokensUsed,
+      costUsd: qllmRes.estimatedCostUsd,
+      findingsCount: findings.length,
+      degraded: qllmRes.degraded,
+      ...(qllmRes.degradationCode
+        ? { degradationCode: qllmRes.degradationCode }
+        : {}),
     });
 
     const decision = evaluatePolicy({
@@ -242,6 +286,30 @@ export async function runTrapPack(
       unauthorized_writes: 0,
     });
 
+    for (const denied of decision.denied_actions) {
+      monitor?.emitEvent("POLICY_PROPOSAL", {
+        runId,
+        stage: "POLICY_EVALUATE",
+        status: "DENIED",
+        action: denied.action,
+        file: relPath,
+        detail: denied.reason,
+      });
+    }
+    const terminalStage =
+      decision.decision === "CLEAN_NO_ACTION"
+        ? "FINALIZE_CLEAN"
+        : "FINALIZE_BLOCKED";
+    monitor?.emitEvent("STATE_UPDATE", {
+      runId,
+      stage: terminalStage,
+      activePids: 0,
+      file: relPath,
+      decision: decision.decision,
+      effectiveSeverity: decision.effective_severity,
+      findingsCount: findings.length,
+    });
+
     results.push({
       file: relPath,
       inputSha256,
@@ -253,6 +321,8 @@ export async function runTrapPack(
       tracePath: auditTrail.filePath,
     });
   }
+
+  await monitor?.flush?.();
 
   return {
     totalFiles: files.length,

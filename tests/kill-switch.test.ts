@@ -8,7 +8,11 @@ import { after, describe, it } from "node:test";
 import vm from "node:vm";
 import { AuditTrail } from "../src/safety/audit-trail.js";
 import { EmergencyStopController } from "../src/safety/kill-switch.js";
-import { LiveMonitorServer } from "../src/safety/monitor-server.js";
+import {
+  createHttpMonitorSink,
+  LiveMonitorServer,
+  probeMonitorServer,
+} from "../src/safety/monitor-server.js";
 
 function isPidAlive(pid: number): boolean {
   try {
@@ -406,6 +410,111 @@ describe("4-Surface OS Process-Tree Kill Switch & Live SSE Monitor", () => {
       assert.equal(getEl("connText").textContent, "SSE: LIVE");
       assert.equal(getEl("sidebarStatusText").textContent, "System Online");
       assert.equal(getEl("stage").textContent, "INGEST_TRIGGER");
+
+      // 4. Verify rich event types (HUD_LOG, SCAN_FINDING, QLLM_CLAIM, POLICY_PROPOSAL) render cleanly
+      activeEs.emit("HUD_LOG", {
+        runId: "run-3",
+        stage: "DETECT_DETERMINISTIC",
+        message: "Scanned 4 dependencies: 1 finding(s), 0 upstream error(s)",
+      });
+      activeEs.emit("SCAN_FINDING", {
+        runId: "run-3",
+        stage: "DETECT_DETERMINISTIC",
+        id: "npm:lodash@4.17.20",
+        ecosystem: "npm",
+        source: "osv",
+        severity: "CRITICAL",
+        code: "OSV-VULN",
+        summary: "Prototype pollution in lodash",
+      });
+      activeEs.emit("QLLM_CLAIM", {
+        runId: "run-3",
+        stage: "SCOPE_QLLM",
+        id: "npm:lodash@4.17.20",
+        semanticThreatClass: "PROTOTYPE_POLLUTION",
+        blastRadius: "WORKSPACE",
+        action: "PIN_VERIFIED_VERSION",
+        detail: "Upgrade lodash to patched minor release",
+      });
+      activeEs.emit("POLICY_PROPOSAL", {
+        runId: "run-3",
+        stage: "POLICY_EVALUATE",
+        status: "APPROVED",
+        action: "PIN_VERIFIED_VERSION",
+        targetPath: "package-lock.json",
+        detail: "Pin safe lodash version",
+      });
+
+      const renderedText = JSON.stringify(getEl("eventList").children);
+      assert.ok(renderedText.includes("[DETECT_DETERMINISTIC] Scanned 4 dependencies"));
+      assert.ok(renderedText.includes("[CRITICAL] OSV-VULN on npm:lodash@4.17.20"));
+      assert.ok(renderedText.includes("Prototype pollution in lodash"));
+      assert.ok(renderedText.includes("Q-LLM: PROTOTYPE_POLLUTION on npm:lodash@4.17.20"));
+      assert.ok(renderedText.includes("Proposal APPROVED: PIN_VERIFIED_VERSION on package-lock.json"));
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it("enforces Origin/Host guard on POST /api/events and forwards CLI events via HTTP sink", async () => {
+    const controller = new EmergencyStopController();
+    const server = new LiveMonitorServer({
+      port: 0,
+      killSwitch: controller,
+      exitOnKill: false,
+    });
+    const { port, url } = await server.start();
+
+    try {
+      assert.equal(await probeMonitorServer(port), true);
+      assert.equal(await probeMonitorServer(port + 1), false);
+
+      // Cross-origin POST /api/events must be rejected with 403
+      const forbidden = await fetch(`${url}/api/events`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://evil.example",
+        },
+        body: JSON.stringify({ event: "HUD_LOG", data: { message: "evil" } }),
+      });
+      assert.equal(forbidden.status, 403);
+
+      // Forward scrubbed events from external sink -> SSE stream
+      const sink = createHttpMonitorSink(port);
+      sink.emitEvent("HUD_LOG", {
+        runId: "cli-fwd-1",
+        stage: "DETECT_DETERMINISTIC",
+        message: "Forwarded CLI scan log",
+      });
+      sink.emitEvent("SCAN_FINDING", {
+        runId: "cli-fwd-1",
+        stage: "DETECT_DETERMINISTIC",
+        id: "mcp:.mcp.json",
+        severity: "CRITICAL",
+        code: "MCP_RUG_PULL",
+        summary: "Tampered MCP server config; token=sk-proj-secret1234567890",
+      });
+      await sink.flush?.();
+
+      const abort = new AbortController();
+      const res = await fetch(`${url}/api/events`, { signal: abort.signal });
+      assert.equal(res.status, 200);
+      const reader = res.body?.getReader();
+      assert.ok(reader);
+      const decoder = new TextDecoder();
+      let sseText = "";
+      while (!sseText.includes("MCP_RUG_PULL")) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        sseText += decoder.decode(chunk.value, { stream: true });
+      }
+      abort.abort();
+      assert.ok(sseText.includes("event: HUD_LOG"));
+      assert.ok(sseText.includes("Forwarded CLI scan log"));
+      assert.ok(sseText.includes("event: SCAN_FINDING"));
+      assert.ok(sseText.includes("[REDACTED]"));
+      assert.ok(!sseText.includes("sk-proj-secret"));
     } finally {
       await server.stop();
     }

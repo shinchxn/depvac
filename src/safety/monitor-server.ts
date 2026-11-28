@@ -4,10 +4,100 @@ import { DEPVAC_LIMITS } from "../core/contracts.js";
 import { redactSecrets } from "./audit-trail.js";
 import { type EmergencyStopController } from "./kill-switch.js";
 
+export interface MonitorEventSink {
+  emitEvent(eventType: string, payload: unknown): void;
+  flush?: () => Promise<void>;
+}
+
 export interface LiveMonitorServerOptions {
   port?: number;
   killSwitch: EmergencyStopController;
   exitOnKill?: boolean;
+}
+
+const MAX_RECENT_FRAMES = 200;
+const MAX_INGEST_BODY_BYTES = 64 * 1024;
+
+/**
+ * Checks whether a DepVac Live Safety Monitor HTTP server is actively
+ * listening on loopback `host:port`.
+ */
+export async function probeMonitorServer(
+  port: number,
+  host = "127.0.0.1",
+): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    const req = http.get(
+      { host, port, path: "/", timeout: 200 },
+      (res) => {
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk: string) => {
+          if (body.length < 1024) {
+            body += chunk;
+          }
+        });
+        res.on("end", () => {
+          resolve(
+            res.statusCode === 200 && body.includes("DepVac Live Safety Monitor"),
+          );
+        });
+      },
+    );
+    req.on("timeout", () => {
+      req.destroy();
+      resolve(false);
+    });
+    req.on("error", () => resolve(false));
+  });
+}
+
+/**
+ * Creates a FIFO-ordered HTTP forwarder that pushes CLI/worker events to an
+ * already-running loopback `LiveMonitorServer` over `POST /api/events`.
+ */
+export function createHttpMonitorSink(
+  port: number,
+  host = "127.0.0.1",
+): MonitorEventSink {
+  let queue: Promise<void> = Promise.resolve();
+
+  const postFrame = (eventType: string, payload: unknown): Promise<void> =>
+    new Promise<void>((resolve) => {
+      const body = JSON.stringify({ event: eventType, data: payload });
+      const req = http.request(
+        {
+          host,
+          port,
+          path: "/api/events",
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "content-length": Buffer.byteLength(body),
+          },
+          timeout: 500,
+        },
+        (res) => {
+          res.resume();
+          res.on("end", () => resolve());
+        },
+      );
+      req.on("timeout", () => {
+        req.destroy();
+        resolve();
+      });
+      req.on("error", () => resolve());
+      req.end(body);
+    });
+
+  return {
+    emitEvent(eventType: string, payload: unknown): void {
+      queue = queue.then(() => postFrame(eventType, payload));
+    },
+    async flush(): Promise<void> {
+      await queue;
+    },
+  };
 }
 
 function buildDashboardHtml(port: number): string {
@@ -544,6 +634,7 @@ function buildDashboardHtml(port: number): string {
     .badge-KILL { color: var(--red-bright); background: var(--red-bg); border-color: var(--red-border); }
     .ev-main { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
     .ev-title { font-weight: 600; color: var(--text); word-break: break-word; }
+    .ev-detail { font-size: 11px; color: var(--muted); word-break: break-word; line-height: 1.4; }
     .ev-meta {
       display: flex;
       gap: 8px;
@@ -566,6 +657,7 @@ function buildDashboardHtml(port: number): string {
       white-space: nowrap;
       color: var(--green);
     }
+    .ev-status.status-active { color: var(--orange); }
     .ev-status.status-halted { color: var(--red-bright); }
     .ev-status.status-degraded { color: var(--amber-bright); }
     .info-panel {
@@ -1026,6 +1118,8 @@ function buildDashboardHtml(port: number): string {
         return { primary: "KILL", groups: ["ALL", "KILL", "STATE"] };
       }
       if (
+        eventType === "SCAN_FINDING" ||
+        eventType === "QLLM_CLAIM" ||
         eventType === "QLLM_DEGRADED_DETERMINISTIC_ONLY" ||
         stage === "DETECT_DETERMINISTIC" ||
         stage === "SCOPE_QLLM" ||
@@ -1035,6 +1129,7 @@ function buildDashboardHtml(port: number): string {
         return { primary: "SCAN", groups: ["ALL", "SCAN", "STATE"] };
       }
       if (
+        eventType === "POLICY_PROPOSAL" ||
         stage === "POLICY_EVALUATE" ||
         stage === "PROPOSE_REMEDIATION" ||
         stage === "VALIDATE_ISOLATED" ||
@@ -1057,6 +1152,30 @@ function buildDashboardHtml(port: number): string {
       }
       if (eventType === "QLLM_DEGRADED_DETERMINISTIC_ONLY") {
         return "QLLM_DEGRADED_DETERMINISTIC_ONLY" + (data.reason ? " | " + data.reason : "");
+      }
+      if (eventType === "SCAN_FINDING") {
+        const sev = data.severity ? "[" + data.severity + "] " : "";
+        const code = data.code || "FINDING";
+        const target = data.id ? " on " + data.id : "";
+        return sev + code + target;
+      }
+      if (eventType === "QLLM_CLAIM") {
+        const threat = data.semanticThreatClass || "CLAIM";
+        const target = data.id || "target";
+        const act = data.action ? " -> " + data.action : "";
+        return "Q-LLM: " + threat + " on " + target + act;
+      }
+      if (eventType === "POLICY_PROPOSAL") {
+        const st = data.status || "APPROVED";
+        const act = data.action || "ACTION";
+        const tgt = data.targetPath ? " on " + data.targetPath : "";
+        return "Proposal " + st + ": " + act + tgt;
+      }
+      if (eventType === "HUD_LOG") {
+        if (data.message) {
+          return data.stage ? "[" + data.stage + "] " + data.message : data.message;
+        }
+        return data.stage || eventType;
       }
       if (data.stage) {
         let line = data.stage;
@@ -1240,9 +1359,33 @@ function buildDashboardHtml(port: number): string {
       titleEl.textContent = entry.summary;
       mainEl.appendChild(titleEl);
 
-      const kvPairs = [];
       const d = entry.data || {};
+      const detailText =
+        typeof d.summary === "string" && d.summary && d.summary !== entry.summary
+          ? d.summary
+          : typeof d.detail === "string" && d.detail && d.detail !== entry.summary
+            ? d.detail
+            : typeof d.error === "string" && d.error
+              ? d.error
+              : "";
+      if (detailText) {
+        const detailEl = document.createElement("div");
+        detailEl.className = "ev-detail";
+        detailEl.textContent = detailText;
+        mainEl.appendChild(detailEl);
+      }
+
+      const kvPairs = [];
       if (d.runId) kvPairs.push(["run", d.runId]);
+      if (d.ecosystem) kvPairs.push(["eco", d.ecosystem]);
+      if (d.source) kvPairs.push(["source", d.source]);
+      if (d.severity) kvPairs.push(["severity", d.severity]);
+      if (d.code) kvPairs.push(["code", d.code]);
+      if (d.blastRadius) kvPairs.push(["blast", d.blastRadius]);
+      if (d.targetPath || d.file) kvPairs.push(["target", d.targetPath || d.file]);
+      if (d.validationTier) kvPairs.push(["tier", d.validationTier]);
+      if (d.branchName) kvPairs.push(["branch", d.branchName]);
+      if (d.command) kvPairs.push(["cmd", d.command]);
       if (d.findingsCount !== undefined) kvPairs.push(["findings", String(d.findingsCount)]);
       if (d.approvedProposals !== undefined) kvPairs.push(["proposals", String(d.approvedProposals)]);
       if (d.tokensUsed !== undefined) kvPairs.push(["tokens", String(d.tokensUsed)]);
@@ -1265,12 +1408,38 @@ function buildDashboardHtml(port: number): string {
       const statusEl = document.createElement("div");
       statusEl.className = "ev-status";
       let statusLabel = "Completed";
+      const stStage = typeof d.stage === "string" ? d.stage : "";
       if (entry.primary === "KILL") {
         statusEl.classList.add("status-halted");
         statusLabel = "Halted";
-      } else if (d.degraded === true || d.degradationCode === "QLLM_DEGRADED_DETERMINISTIC_ONLY") {
+      } else if (
+        stStage === "FINALIZE_BLOCKED" ||
+        stStage === "PROPOSAL_FAILED_VALIDATION" ||
+        stStage === "SCAN_INCOMPLETE_UPSTREAM_ERROR" ||
+        d.status === "DENIED" ||
+        d.severity === "CRITICAL" ||
+        d.severity === "HIGH"
+      ) {
+        statusEl.classList.add("status-halted");
+        statusLabel = d.severity ? d.severity : (d.status === "DENIED" ? "Denied" : "Blocked");
+      } else if (
+        d.degraded === true ||
+        d.degradationCode === "QLLM_DEGRADED_DETERMINISTIC_ONLY" ||
+        d.severity === "MEDIUM"
+      ) {
         statusEl.classList.add("status-degraded");
-        statusLabel = "Degraded";
+        statusLabel = d.severity === "MEDIUM" ? "MEDIUM" : "Degraded";
+      } else if (
+        stStage === "INGEST_TRIGGER" ||
+        stStage === "DETECT_DETERMINISTIC" ||
+        stStage === "SCOPE_QLLM" ||
+        stStage === "POLICY_EVALUATE" ||
+        stStage === "PROPOSE_REMEDIATION" ||
+        stStage === "VALIDATE_ISOLATED" ||
+        stStage === "WATCHING"
+      ) {
+        statusEl.classList.add("status-active");
+        statusLabel = stStage === "WATCHING" ? "Watching" : "Active";
       }
       const statusDot = document.createElement("span");
       statusDot.className = "dot";
@@ -1292,9 +1461,27 @@ function buildDashboardHtml(port: number): string {
       if (item.summary.toLowerCase().includes(needle)) return true;
       if (item.primary.toLowerCase().includes(needle)) return true;
       const d = item.data || {};
-      if (typeof d.runId === "string" && d.runId.toLowerCase().includes(needle)) return true;
-      if (typeof d.stage === "string" && d.stage.toLowerCase().includes(needle)) return true;
-      if (typeof d.decision === "string" && d.decision.toLowerCase().includes(needle)) return true;
+      const fields = [
+        d.runId,
+        d.stage,
+        d.decision,
+        d.code,
+        d.id,
+        d.source,
+        d.severity,
+        d.ecosystem,
+        d.message,
+        d.detail,
+        d.summary,
+        d.command,
+        d.file,
+        d.targetPath,
+        d.branchName,
+        d.semanticThreatClass
+      ];
+      for (const f of fields) {
+        if (typeof f === "string" && f.toLowerCase().includes(needle)) return true;
+      }
       return false;
     }
 
@@ -1373,6 +1560,10 @@ function buildDashboardHtml(port: number): string {
     es.onmessage = (ev) => recordEvent("MESSAGE", ev.data);
     es.addEventListener("INGEST_TRIGGER", (ev) => recordEvent("INGEST_TRIGGER", ev.data));
     es.addEventListener("STATE_UPDATE", (ev) => recordEvent("STATE_UPDATE", ev.data));
+    es.addEventListener("HUD_LOG", (ev) => recordEvent("HUD_LOG", ev.data));
+    es.addEventListener("SCAN_FINDING", (ev) => recordEvent("SCAN_FINDING", ev.data));
+    es.addEventListener("QLLM_CLAIM", (ev) => recordEvent("QLLM_CLAIM", ev.data));
+    es.addEventListener("POLICY_PROPOSAL", (ev) => recordEvent("POLICY_PROPOSAL", ev.data));
     es.addEventListener("KILL_SWITCH_EXECUTED", (ev) => recordEvent("KILL_SWITCH_EXECUTED", ev.data));
     es.addEventListener("QLLM_DEGRADED_DETERMINISTIC_ONLY", (ev) =>
       recordEvent("QLLM_DEGRADED_DETERMINISTIC_ONLY", ev.data)
@@ -1451,7 +1642,7 @@ export class LiveMonitorServer {
     const scrubbed = redactSecrets(stampedPayload);
     const frame = `event: ${eventType}\ndata: ${JSON.stringify(scrubbed)}\n\n`;
     this.recentFrames.push(frame);
-    if (this.recentFrames.length > 50) {
+    if (this.recentFrames.length > MAX_RECENT_FRAMES) {
       this.recentFrames.shift();
     }
     for (const client of this.sseClients) {
@@ -1493,6 +1684,51 @@ export class LiveMonitorServer {
         this.sseClients.add(res);
         req.on("close", () => {
           this.sseClients.delete(res);
+        });
+        return;
+      }
+
+      if (req.method === "POST" && urlPath === "/api/events") {
+        if (!this.isValidLoopbackRequest(req)) {
+          res.writeHead(403, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: "FORBIDDEN_CROSS_ORIGIN" }));
+          return;
+        }
+
+        let size = 0;
+        let aborted = false;
+        const chunks: Buffer[] = [];
+        req.on("data", (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > MAX_INGEST_BODY_BYTES) {
+            aborted = true;
+            if (!res.writableEnded) {
+              res.writeHead(413, { "content-type": "application/json" });
+              res.end(JSON.stringify({ error: "PAYLOAD_TOO_LARGE" }));
+            }
+            req.destroy();
+            return;
+          }
+          chunks.push(chunk);
+        });
+        req.on("end", () => {
+          if (aborted || res.writableEnded) return;
+          try {
+            const raw = Buffer.concat(chunks).toString("utf8");
+            const parsed = JSON.parse(raw) as Record<string, unknown>;
+            const eventType =
+              typeof parsed.event === "string" &&
+              /^[A-Za-z0-9_:-]{1,64}$/.test(parsed.event)
+                ? parsed.event
+                : "STATE_UPDATE";
+            const payload = parsed.data !== undefined ? parsed.data : parsed;
+            this.emitEvent(eventType, payload);
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(JSON.stringify({ ok: true }));
+          } catch {
+            res.writeHead(400, { "content-type": "application/json" });
+            res.end(JSON.stringify({ error: "INVALID_JSON" }));
+          }
         });
         return;
       }

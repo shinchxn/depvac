@@ -24,7 +24,10 @@ import { runIsolatedValidation } from "../remediator/isolated-runner.js";
 import { buildPatchProposals } from "../remediator/patch-proposer.js";
 import { AuditTrail } from "../safety/audit-trail.js";
 import { EmergencyStopController } from "../safety/kill-switch.js";
-import { LiveMonitorServer } from "../safety/monitor-server.js";
+import {
+  LiveMonitorServer,
+  type MonitorEventSink,
+} from "../safety/monitor-server.js";
 import { scanAiRulesFiles } from "../scanners/ai-rules-scanner.js";
 import { parseWorkspaceDependencies } from "../scanners/lockfile-parser.js";
 import { verifyMcpPins } from "../scanners/mcp-pinner.js";
@@ -39,7 +42,7 @@ export interface OrchestratorOptions {
   llmApiKey?: string;
   llmModel?: string;
   monitorPort?: number;
-  externalMonitorServer?: LiveMonitorServer;
+  externalMonitorServer?: MonitorEventSink;
   parentSignal?: AbortSignal;
   enableKillSwitch?: boolean;
   exitOnKill?: boolean;
@@ -181,7 +184,7 @@ export async function runDepVacScan(
   const killSwitch = new EmergencyStopController();
   killSwitch.attachAuditTrail(auditTrail);
 
-  let monitorServer: LiveMonitorServer | null =
+  let monitorServer: MonitorEventSink | null =
     options.externalMonitorServer ?? null;
   const ownsMonitorServer = monitorServer === null;
   let onParentAbort: (() => void) | null = null;
@@ -221,6 +224,21 @@ export async function runDepVacScan(
     });
   };
 
+  const emitLog = (
+    stage: RunStatus,
+    message: string,
+    extra: Record<string, unknown> = {},
+  ) => {
+    emitHud(quietHud, stage, message);
+    monitorServer?.emitEvent("HUD_LOG", {
+      runId,
+      stage,
+      message,
+      activePids: killSwitch.getRegisteredPids().length,
+      ...extra,
+    });
+  };
+
   let currentBundle = emptyBundle();
   let currentClaims: ForensicsClaim[] = [];
   let currentProposals: PatchProposal[] = [];
@@ -232,14 +250,14 @@ export async function runDepVacScan(
         monitorServer?.emitEvent(event, data);
       });
     } else if (options.monitorPort !== undefined) {
-      monitorServer = new LiveMonitorServer({
+      const localMonitor = new LiveMonitorServer({
         port: options.monitorPort,
         killSwitch,
         exitOnKill: options.exitOnKill ?? false,
       });
-      const started = await monitorServer.start();
-      emitHud(
-        quietHud,
+      const started = await localMonitor.start();
+      monitorServer = localMonitor;
+      emitLog(
         "INGEST_TRIGGER",
         `Live monitor listening on ${started.url}`,
       );
@@ -277,16 +295,17 @@ export async function runDepVacScan(
       workspace_root: resolvedWorkspace,
       mode,
     });
-    emitState("INGEST_TRIGGER");
-    emitHud(quietHud, "INGEST_TRIGGER", `Run ${runId} started (${mode} mode)`);
+    emitState("INGEST_TRIGGER", { workspaceRoot: resolvedWorkspace });
+    emitLog("INGEST_TRIGGER", `Run ${runId} started (${mode} mode)`, {
+      workspaceRoot: resolvedWorkspace,
+    });
 
     const signal = killSwitch.masterAbortController.signal;
 
     // 2. DETECT_DETERMINISTIC
     db.updateRunStatus(runId, "DETECT_DETERMINISTIC");
     emitState("DETECT_DETERMINISTIC");
-    emitHud(
-      quietHud,
+    emitLog(
       "DETECT_DETERMINISTIC",
       "Scanning lockfiles, OSV, MCP pins, and AI rules...",
     );
@@ -363,6 +382,25 @@ export async function runDepVacScan(
       upstream_errors: upstreamErrors,
     });
 
+    for (const finding of allFindings) {
+      monitorServer?.emitEvent("SCAN_FINDING", {
+        runId,
+        stage: "DETECT_DETERMINISTIC",
+        id: finding.id,
+        ecosystem: finding.ecosystem,
+        source: finding.source,
+        severity: finding.severity,
+        code: finding.code,
+        summary: finding.summary,
+        deterministicBlock: finding.deterministic_block,
+      });
+    }
+    emitLog(
+      "DETECT_DETERMINISTIC",
+      `Scanned ${deps.length} dependencies: ${allFindings.length} finding(s), ${upstreamErrors.length} upstream error(s)`,
+      { findingsCount: allFindings.length },
+    );
+
     if (upstreamErrors.length > 0) {
       currentDecision = evaluatePolicy({
         bundle: currentBundle,
@@ -386,11 +424,16 @@ export async function runDepVacScan(
         "SCAN_FAILED_CLOSED",
         { upstream_errors: upstreamErrors },
       );
-      emitState("SCAN_INCOMPLETE_UPSTREAM_ERROR");
-      emitHud(
-        quietHud,
+      emitState("SCAN_INCOMPLETE_UPSTREAM_ERROR", {
+        findingsCount: allFindings.length,
+        decision: currentDecision.decision,
+        effectiveSeverity: currentDecision.effective_severity,
+        detail: upstreamErrors.join(" | "),
+      });
+      emitLog(
         "SCAN_INCOMPLETE_UPSTREAM_ERROR",
         `Fail-closed due to ${upstreamErrors.length} upstream error(s)`,
+        { detail: upstreamErrors.join(" | ") },
       );
       return {
         runId,
@@ -407,7 +450,7 @@ export async function runDepVacScan(
     // 3. SCOPE_QLLM
     db.updateRunStatus(runId, "SCOPE_QLLM");
     emitState("SCOPE_QLLM");
-    emitHud(quietHud, "SCOPE_QLLM", "Running tool-free Q-LLM forensics...");
+    emitLog("SCOPE_QLLM", "Running tool-free Q-LLM forensics...");
 
     await killSwitch.checkTripwires(
       {
@@ -432,6 +475,26 @@ export async function runDepVacScan(
     currentClaims = qllmRes.claims;
 
     db.recordRunUsage(runId, qllmRes.tokensUsed, qllmRes.estimatedCostUsd);
+    for (const claim of currentClaims) {
+      monitorServer?.emitEvent("QLLM_CLAIM", {
+        runId,
+        stage: "SCOPE_QLLM",
+        id: claim.target_id,
+        semanticThreatClass: claim.semantic_threat_class,
+        blastRadius: claim.blast_radius_scope,
+        action: claim.recommended_action,
+        detail: claim.rationale,
+      });
+    }
+    if (qllmRes.degraded) {
+      monitorServer?.emitEvent("QLLM_DEGRADED_DETERMINISTIC_ONLY", {
+        runId,
+        stage: "SCOPE_QLLM",
+        reason: qllmRes.degradationCode ?? "QLLM_DEGRADED_DETERMINISTIC_ONLY",
+        degradationCode: qllmRes.degradationCode ?? "QLLM_DEGRADED_DETERMINISTIC_ONLY",
+        degraded: true,
+      });
+    }
     emitState("SCOPE_QLLM", {
       tokensUsed: qllmRes.tokensUsed,
       costUsd: qllmRes.estimatedCostUsd,
@@ -441,10 +504,14 @@ export async function runDepVacScan(
         ? { degradationCode: qllmRes.degradationCode }
         : {}),
     });
-    emitHud(
-      quietHud,
+    emitLog(
       "SCOPE_QLLM",
       `Claims=${currentClaims.length} Tokens=${qllmRes.tokensUsed} Cost=$${qllmRes.estimatedCostUsd.toFixed(4)}`,
+      {
+        tokensUsed: qllmRes.tokensUsed,
+        costUsd: qllmRes.estimatedCostUsd,
+        findingsCount: allFindings.length,
+      },
     );
 
     await killSwitch.checkTripwires(
@@ -493,16 +560,40 @@ export async function runDepVacScan(
       veto_applied: currentDecision.veto_applied,
       approved_count: currentDecision.approved_proposals.length,
     });
+    for (const proposal of currentDecision.approved_proposals) {
+      monitorServer?.emitEvent("POLICY_PROPOSAL", {
+        runId,
+        stage: "POLICY_EVALUATE",
+        status: "APPROVED",
+        action: proposal.action,
+        targetPath: proposal.target_path,
+        detail: proposal.rationale,
+      });
+    }
+    for (const denied of currentDecision.denied_actions) {
+      monitorServer?.emitEvent("POLICY_PROPOSAL", {
+        runId,
+        stage: "POLICY_EVALUATE",
+        status: "DENIED",
+        action: denied.action,
+        detail: denied.reason,
+      });
+    }
     emitState("POLICY_EVALUATE", {
       decision: currentDecision.decision,
       effectiveSeverity: currentDecision.effective_severity,
       findingsCount: allFindings.length,
       approvedProposals: currentDecision.approved_proposals.length,
     });
-    emitHud(
-      quietHud,
+    emitLog(
       "POLICY_EVALUATE",
       `Decision=${currentDecision.decision} Severity=${currentDecision.effective_severity} ApprovedProposals=${currentDecision.approved_proposals.length}`,
+      {
+        decision: currentDecision.decision,
+        effectiveSeverity: currentDecision.effective_severity,
+        findingsCount: allFindings.length,
+        approvedProposals: currentDecision.approved_proposals.length,
+      },
     );
 
     if (currentDecision.decision === "CLEAN_NO_ACTION") {
@@ -516,8 +607,13 @@ export async function runDepVacScan(
       });
       db.updateRunStatus(runId, "FINALIZE_CLEAN", { clean: true });
       auditTrail.append("FINALIZE_CLEAN", "RUN_COMPLETED", { clean: true });
-      emitState("FINALIZE_CLEAN");
-      emitHud(quietHud, "FINALIZE_CLEAN", "Repository clean (0 mutations)");
+      emitState("FINALIZE_CLEAN", {
+        findingsCount: allFindings.length,
+        approvedProposals: currentDecision.approved_proposals.length,
+        decision: currentDecision.decision,
+        effectiveSeverity: currentDecision.effective_severity,
+      });
+      emitLog("FINALIZE_CLEAN", "Repository clean (0 mutations)");
       return {
         runId,
         status: "FINALIZE_CLEAN",
@@ -549,8 +645,16 @@ export async function runDepVacScan(
       auditTrail.append("FINALIZE_BLOCKED", "RUN_BLOCKED", {
         reason_codes: currentDecision.reason_codes,
       });
-      emitState("FINALIZE_BLOCKED");
-      emitHud(quietHud, "FINALIZE_BLOCKED", "Blocked with report (no worktree)");
+      emitState("FINALIZE_BLOCKED", {
+        findingsCount: allFindings.length,
+        approvedProposals: currentDecision.approved_proposals.length,
+        decision: currentDecision.decision,
+        effectiveSeverity: currentDecision.effective_severity,
+        detail: currentDecision.reason_codes.join(", "),
+      });
+      emitLog("FINALIZE_BLOCKED", "Blocked with report (no worktree)", {
+        detail: currentDecision.reason_codes.join(", "),
+      });
       return {
         runId,
         status: "FINALIZE_BLOCKED",
@@ -566,8 +670,7 @@ export async function runDepVacScan(
     // 5. PROPOSE_REMEDIATION & VALIDATE_ISOLATED
     db.updateRunStatus(runId, "PROPOSE_REMEDIATION");
     emitState("PROPOSE_REMEDIATION");
-    emitHud(
-      quietHud,
+    emitLog(
       "PROPOSE_REMEDIATION",
       "Creating isolated git worktree and applying vaccine...",
     );
@@ -605,12 +708,21 @@ export async function runDepVacScan(
 
     db.updateRunStatus(runId, "VALIDATE_ISOLATED");
     emitState("VALIDATE_ISOLATED");
-    emitHud(quietHud, "VALIDATE_ISOLATED", "Running isolated vaccine tests...");
+    emitLog("VALIDATE_ISOLATED", "Running isolated vaccine tests...");
 
     const validationOpts: Parameters<typeof runIsolatedValidation>[2] = {
       signal,
       onSpawn: (pid, containerName) => {
         killSwitch.registerChildProcess(pid, containerName);
+        emitState("VALIDATE_ISOLATED", {
+          activePids: killSwitch.getRegisteredPids().length,
+        });
+        emitLog(
+          "VALIDATE_ISOLATED",
+          containerName
+            ? `Spawned isolated container ${containerName} (PID ${pid})`
+            : `Spawned isolated validation child (PID ${pid})`,
+        );
       },
     };
     if (options.preferDocker !== undefined) {
@@ -622,6 +734,9 @@ export async function runDepVacScan(
       runId,
       validationOpts,
     );
+    for (const pid of killSwitch.getRegisteredPids()) {
+      killSwitch.unregisterChildProcess(pid);
+    }
 
     if (killSwitch.isTriggered()) {
       throw new Error("KILL_SWITCH_ENGAGED");
@@ -655,11 +770,23 @@ export async function runDepVacScan(
         worktree_path: createdWorktreePath,
         branch_name: createdBranchName,
       });
-      emitState("FINALIZE_VACCINATED");
-      emitHud(
-        quietHud,
+      emitState("FINALIZE_VACCINATED", {
+        findingsCount: allFindings.length,
+        approvedProposals: currentDecision.approved_proposals.length,
+        decision: currentDecision.decision,
+        effectiveSeverity: currentDecision.effective_severity,
+        validationTier: validation.tier,
+        worktreePath: createdWorktreePath,
+        branchName: createdBranchName,
+      });
+      emitLog(
         "FINALIZE_VACCINATED",
         `Verified (${validation.tier}) on branch ${createdBranchName}`,
+        {
+          validationTier: validation.tier,
+          worktreePath: createdWorktreePath,
+          branchName: createdBranchName,
+        },
       );
 
       return {
@@ -706,11 +833,17 @@ export async function runDepVacScan(
         tier: validation.tier,
       },
     );
-    emitState("PROPOSAL_FAILED_VALIDATION");
-    emitHud(
-      quietHud,
+    emitState("PROPOSAL_FAILED_VALIDATION", {
+      findingsCount: allFindings.length,
+      approvedProposals: currentDecision.approved_proposals.length,
+      decision: currentDecision.decision,
+      effectiveSeverity: currentDecision.effective_severity,
+      validationTier: validation.tier,
+    });
+    emitLog(
       "PROPOSAL_FAILED_VALIDATION",
       "Validation failed; temporary worktree rolled back (0 retries)",
+      { validationTier: validation.tier },
     );
 
     return {
@@ -748,9 +881,10 @@ export async function runDepVacScan(
     auditTrail.append(terminalStatus, "RUN_ABORTED", {
       error: err instanceof Error ? err.message : String(err),
     });
-    emitState(terminalStatus);
-    emitHud(
-      quietHud,
+    emitState(terminalStatus, {
+      detail: err instanceof Error ? err.message : String(err),
+    });
+    emitLog(
       terminalStatus,
       err instanceof Error ? err.message : String(err),
     );
@@ -778,8 +912,10 @@ export async function runDepVacScan(
     }
     killSwitch.stopKillFileWatcher();
     killSwitch.uninstallSignalHandlers();
-    if (ownsMonitorServer) {
-      await monitorServer?.stop();
+    if (ownsMonitorServer && monitorServer instanceof LiveMonitorServer) {
+      await monitorServer.stop();
+    } else {
+      await monitorServer?.flush?.();
     }
     db.close();
   }
