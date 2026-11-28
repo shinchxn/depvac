@@ -21,7 +21,7 @@ Every safety guarantee in `DepVac` is enforced **in deterministic TypeScript cod
 | :--- | :--- | :--- | :--- |
 | **1. Code-Enforced Guardrails** | `src/policy/policy-gate.ts`, `src/llm/quarantined-llm.ts`, `src/remediator/patch-proposer.ts` | Tool-free Q-LLM (`tools: []`), Deterministic Veto, Entity Grounding, Canonical Path Jail, Egress Allowlist, Tarball DoS Caps, Hard Stops on irreversible writes, $0$ retries on `UnknownOutcome`. | `npm test` |
 | **2. Live Monitoring** | `src/safety/monitor-server.ts` | Loopback-only (`http://127.0.0.1:4317`) zero-build SSE dashboard + `stderr` Terminal HUD streaming FSM stage, active HTTP calls, child PIDs, isolation tier, taint flags, policy verdicts, tokens, and USD spend. | `depvac scan <path>` |
-| **3. 4-Surface Kill Switch** | `src/safety/kill-switch.ts` | Dashboard button (`POST /api/kill`), `SIGINT`/`SIGTERM`, `.depvac-kill` dead-man's file switch, and cost/time tripwires wired to `AbortController`, OS process-tree kill, and `git worktree` cleanup. | `npm test` (`tests/isolation/kill-switch.test.ts`) |
+| **3. 4-Surface Kill Switch** | `src/safety/kill-switch.ts` | Dashboard button (`POST /api/kill`), `SIGINT`/`SIGTERM`, `.depvac-kill` dead-man's file switch, and cost/time tripwires wired to `AbortController`, OS process-tree kill, and `git worktree` cleanup. | `npm test` (`tests/kill-switch.test.ts`) |
 | **4. Tamper-Evident Audit Trail** | `src/safety/audit-trail.ts`, `src/safety/verify-trace.ts`, `src/core/db.ts` | Recursive secret redaction across JSONL traces, SQLite, and SSE; `\0` NUL-byte hygiene; append-only SHA-256 hash-chained `traces/*.jsonl` + standalone cryptographic verifier. | `npm run verify-trace` |
 
 ---
@@ -123,8 +123,8 @@ The following actions are permanently rejected in code regardless of CLI input, 
 
 ### 7.2 Mandatory Security Verification Suite (`npm test`)
 All security controls are verified continuously without live API keys using `node --test`:
-* **Deterministic Veto & Grounding:** `tests/security/policy-veto.test.ts`, `tests/security/qllm-grounding.test.ts`
-* **Path Jail, Hard Stops & Tarball DoS:** `tests/security/path-jail.test.ts`, `tests/security/tarball-dos.test.ts`
-* **MCP Pinning, AI Rules & Fail-Closed Upstream:** `tests/unit/mcp-pinner.test.ts`, `tests/unit/ai-rules-scanner.test.ts`, `tests/security/osv-fault-injection.test.ts`
-* **Worktree Preservation, 2-Tier Sandbox & Kill Switch:** `tests/isolation/worktree-isolation.test.ts`, `tests/isolation/isolated-runner.test.ts`, `tests/isolation/kill-switch.test.ts`
-* **Secret Redaction & Trace Integrity:** `tests/unit/audit-trail.test.ts` + `npm run verify-trace`
+* **Deterministic Veto & Grounding:** `tests/policy-gate.test.ts`, `tests/quarantined-llm.test.ts`
+* **Path Jail, Hard Stops & Tarball DoS:** `tests/policy-gate.test.ts`, `tests/npm-inspector.test.ts`
+* **MCP Pinning, AI Rules, Safe-Version & Fail-Closed Upstream:** `tests/ai-mcp-scanners.test.ts`, `tests/safe-version-resolver.test.ts`, `tests/osv-client.test.ts`, `tests/lockfile-parser.test.ts`
+* **Worktree Preservation, 2-Tier Sandbox & Kill Switch:** `tests/remediator.test.ts`, `tests/kill-switch.test.ts`, `tests/orchestrator.test.ts`, `tests/e2e.test.ts`
+* **Secret Redaction & Trace Integrity:** `tests/core.test.ts`, `tests/audit-trail.test.ts` + `npm run verify-trace`

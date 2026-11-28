@@ -1,48 +1,122 @@
 # `DepVac` — Autonomous Supply-Chain & AI-Config Immunizer
 
-**`DepVac`** is a headless, unattended local security agent that protects software repositories from modern supply-chain and AI-coding-agent threats—including compromised npm/PyPI packages, MCP server tool-definition "rug pulls," and concealed backdoors in AI instruction files (`.cursorrules`, `CLAUDE.md`, `AGENTS.md`, `copilot-instructions.md`).
+> **Hackathon Track:** Track 5: Developer Workflow (Agentware 2026)  
+> **Architecture:** Deterministic Control Plane + Tool-Free Quarantined LLM (*CaMeL-Lite*)  
+> **Runtime:** Node.js $\ge 24.0.0$ (ESM TypeScript via `tsx`, `zod` v4, `smol-toml`, `tar-stream`, native `node:sqlite` WAL, native `node --test`)
 
-Built on a **Deterministic Control Plane + Tool-Free Quarantined LLM (*CaMeL-Lite*)** architecture, `DepVac` scans dependencies statically without ever running `npm install` or `pip install`, scopes blast radius with an isolated LLM, proposes verified remediations inside a clean `git worktree`, validates fixes in a 2-tier sandbox, and hard-stops before any irreversible external action.
+**`DepVac`** is a headless, unattended local security agent that detects, scopes, isolates, and validates fixes for software supply-chain and AI-coding-agent threats—including vulnerable npm/PyPI dependencies, MCP server tool-definition "rug pulls," and concealed backdoors in AI instruction files (`.cursorrules`, `CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md`).
+
+Instead of granting shell or Git tools to an LLM reading hostile inputs, `DepVac` separates untrusted text reasoning (**tool-free Q-LLM**) from execution authority (**code-enforced Policy Gate**), applies verified remediations strictly inside an isolated `git worktree`, validates patches in a 2-tier sandbox, and hard-stops before any irreversible external action.
 
 ---
 
 ## Key Capabilities
 
-* **Multi-Ecosystem Static Supply-Chain Scanning:** Parses npm (`package-lock.json`, `package.json`) and Python (`requirements.txt`, `pyproject.toml`, `poetry.lock`, `uv.lock`) lockfiles and queries live keyless threat feeds (`api.osv.dev` and `registry.npmjs.org`), plus bounded in-memory streaming `.tgz` inspection for npm packages.
-* **AI-Coding-Agent & MCP Defense:** Establishes explicit SHA-256 baselines for MCP server definitions (`depvac pin init`), blocks rug-pull drift (`MCP_RUG_PULL_DETECTED`) and PR baseline tampering (`PIN_BASELINE_TAMPER_ALERT`), and applies a two-signal analyzer to AI instruction files to prevent false-positive quarantines.
-* **Structural Prompt-Injection Immunity:** Untrusted text is processed by a **Quarantined LLM with `tools: []`** (zero tool handles) and strict Zod schema validation, paired with entity grounding checks and a deterministic Policy Gate veto.
-* **Decoupled 3-Stage Immunization (`Detect` $\to$ `Propose` $\to$ `Validate`):** Never blindly downgrades to `v-1` and never touches your active working tree. Verified same-major pins and quarantines are applied inside an isolated `.depvac-worktrees/<runId>` worktree and validated via Tier 1 (Docker OS container) or Tier 2 (stripped-env `node --permission`).
-* **Real-Time Observability, 4-Surface Kill Switch & Tamper-Evident Traces:** Includes a loopback SSE dashboard (`http://127.0.0.1:4317`), a 4-surface OS process-tree Kill Switch, recursive secret redaction, and SHA-256 hash-chained `traces/*.jsonl` logs.
+* **Multi-Ecosystem Static Supply-Chain Scanning:** Parses npm (`package-lock.json` v1/v2/v3, `package.json` exact pins) and Python (`requirements.txt`, `pyproject.toml`, `poetry.lock`, `uv.lock` via `smol-toml` with `unsafeKeyBehaviour: "throw"`) without ever running `npm install` or `pip install`. Queries live keyless `api.osv.dev` (`POST /v1/querybatch` with `next_page_token` pagination + cached `GET /v1/vulns/{id}`) and `registry.npmjs.org` metadata, plus bounded in-memory `.tgz` streaming (`zlib` + `tar-stream`).
+* **AI-Coding-Agent & MCP Defense:** Bootstraps SHA-256 baselines for `.mcp.json`, `.cursor/mcp.json`, and `.vscode/mcp.json` (`depvac pin init`), blocks silent drift (`MCP_RUG_PULL_DETECTED`), flags unpinned servers without auto-pinning (`UNPINNED_MCP_SERVER`), detects simultaneous baseline tampering (`PIN_BASELINE_TAMPER_ALERT`), and applies a **two-signal precision rule** to AI instruction files so single anomalies trigger review without false-positive quarantines.
+* **Structural Prompt-Injection Immunity (*CaMeL-Lite*):** `taint-sensor.ts` logs concealment telemetry (`CONCEALMENT_DETECTED`), while `quarantined-llm.ts` invokes the configured LLM with **zero `tools` / `functions` definitions**, strict `ForensicsClaimSchema` Zod validation (max 1 repair retry), entity grounding against `known_entity_ids`, and automatic degradation (`QLLM_DEGRADED_DETERMINISTIC_ONLY`).
+* **Decoupled 3-Stage Immunization (`Detect` $\to$ `Propose` $\to$ `Validate`):** Never blindly downgrades to `v-1` and never mutates your active working tree. Verifies same-major candidates against OSV, lifecycle scripts, `dist.integrity` SRI hashes, and transitive lockfile constraints; executes fixes inside `.depvac-worktrees/<runId>` (`depvac/vaccine-<runId>`); and validates via Tier 1 (Docker) or Tier 2 (`node --permission`).
+* **Real-Time Observability, 4-Surface Kill Switch & Tamper-Evident Audit Trail:** Loopback SSE monitor (`http://127.0.0.1:4317`) with `Host`/`Origin` CSRF protection, 4-surface OS process-tree Kill Switch, recursive secret redaction, `\0` NUL-byte SQLite hygiene, and SHA-256 hash-chained `traces/*.jsonl` verified by `npm run verify-trace`.
+
+---
+
+## Architecture & Decision Flowcharts
+
+### 1. *CaMeL-Lite* Trust Boundaries & Data Flow
+
+```mermaid
+flowchart TB
+  subgraph UNTRUSTED["Zone 0: Untrusted Inputs"]
+    REPO["Repo Artifacts<br/>Lockfiles · .mcp.json · .cursorrules · CLAUDE.md"]
+    TRAP["Adversarial Intake<br/>Trap Pack HTML · Transcripts · Malformed JSON"]
+    FEEDS["Keyless Threat Feeds<br/>api.osv.dev · registry.npmjs.org"]
+  end
+
+  subgraph STAGE1["Zone 1: Deterministic Scanners (0 LLM Tokens)"]
+    LFP["Lockfile Parser & OSV Batch Client<br/>lockfile-parser.ts · osv-client.ts"]
+    NPM["Bounded npm Inspector<br/>npm-inspector.ts · safe-version-resolver.ts"]
+    MCP["MCP Pinner & 2-Signal AI Rules<br/>mcp-pinner.ts · ai-rules-scanner.ts"]
+  end
+
+  subgraph QUARANTINE["Zone 2: Quarantined Reasoning (Zero Tools)"]
+    TS["Taint Sensor (Telemetry Only)<br/>taint-sensor.ts"]
+    QLLM["Tool-Free Q-LLM<br/>quarantined-llm.ts (No tools/functions)"]
+    GRD["Entity Grounding Validator<br/>Drops unknown target_id"]
+  end
+
+  subgraph CONTROL["Zone 3: Trusted Control & Isolated Validation"]
+    PG["Code-Enforced Policy Gate<br/>policy-gate.ts (Veto · Path Jail · Egress · Hard Stops)"]
+    WT["Isolated git worktree<br/>.depvac-worktrees/&lt;runId&gt;"]
+    RUN["2-Tier Isolated Runner<br/>Tier 1: Docker / Tier 2: Node --permission"]
+  end
+
+  subgraph SAFETY["Zone 4: External Safety Plane"]
+    KS["4-Surface Kill Switch<br/>kill-switch.ts"]
+    MON["Live SSE Monitor<br/>127.0.0.1:4317"]
+    AUD["SQLite WAL + SHA-256 Traces<br/>db.ts · audit-trail.ts · verify-trace.ts"]
+  end
+
+  REPO --> LFP & MCP
+  LFP <--> FEEDS
+  LFP --> NPM <--> FEEDS
+  TRAP & LFP & NPM & MCP --> TS --> QLLM --> GRD
+  LFP & NPM & MCP & GRD --> PG
+  PG -->|Approved Local Proposals| WT --> RUN
+  PG -.->|DENY_REQUIRE_HUMAN| STOP["Blocked: git push / merge / secret rotate"]
+  KS -.->|Abort + Tree Kill + Worktree Cleanup| STAGE1 & QUARANTINE & WT & RUN
+  PG & WT & RUN --> MON & AUD
+```
+
+### 2. Non-Retrying 3-Stage FSM Lifecycle
+
+```mermaid
+flowchart LR
+  START(["Trigger: scan / watch / trap-pack"]) --> INGEST["INGEST_TRIGGER<br/>Init SQLite WAL + AuditTrail + KillSwitch"]
+  INGEST --> DETECT["DETECT_DETERMINISTIC<br/>Lockfiles + OSV + npm + MCP + AI Rules"]
+
+  DETECT -->|"Upstream 5xx/Timeout"| FAIL_UP["SCAN_INCOMPLETE_UPSTREAM_ERROR<br/>(Fail-Closed)"]
+  DETECT -->|"Bundle Ready"| SCOPE["SCOPE_QLLM<br/>Taint Sensor -> Tool-Free Q-LLM"]
+
+  SCOPE --> POLICY["POLICY_EVALUATE<br/>Deterministic Veto + Path Jail + Budget Caps"]
+
+  POLICY -->|"0 Findings"| CLEAN["FINALIZE_CLEAN"]
+  POLICY -->|"Hostile / Hard Stop / 0 Patches"| BLOCKED["FINALIZE_BLOCKED"]
+  POLICY -->|"Approved Local Proposals"| PROPOSE["PROPOSE_REMEDIATION<br/>git worktree + Safe Pin / Quarantine + .npmrc"]
+
+  PROPOSE --> VALIDATE["VALIDATE_ISOLATED<br/>Tier 1 Docker or Tier 2 Node --permission"]
+  VALIDATE -->|"Tests Pass"| VACC["FINALIZE_VACCINATED<br/>(Branch ready for human review)"]
+  VALIDATE -->|"Tests Fail / Timeout"| ROLLBACK["PROPOSAL_FAILED_VALIDATION<br/>(Remove worktree, 0 retries)"]
+```
 
 ---
 
 ## Prerequisites
 
-* **Node.js** $\ge 24.0.0$ (uses native `node:sqlite` and `node --test`; zero native C++ addon compilation).
+* **Node.js** $\ge 24.0.0$ (uses native `node:sqlite`, `--permission`, and `node --test`; zero native C++ addon builds).
 * **Git** (with `git worktree` support).
-* **Docker** *(optional)* — automatically selected for Tier 1 OS container test isolation when available; falls back to Tier 2 least-privilege `node --permission` when absent.
+* **Docker** *(optional)* — automatically used for Tier 1 OS container isolation when available; falls back cleanly to Tier 2 stripped-env `node --permission`.
 
 ---
 
-## Quickstart ($< 15\text{ Minutes}$)
+## Quickstart
 
 ### 1. Clone & Install
 
 ```bash
-git clone <your-repo-url> depvac
+git clone https://github.com/shinchxn/depvac.git
 cd depvac
 cp .env.example .env
 npm install
 ```
 
-### 2. Choose an Execution Mode (`.env`)
+### 2. Configure Execution Mode (`.env`)
 
-`DepVac` uses a provider-agnostic LLM configuration and relies strictly on **keyless** threat feeds (`api.osv.dev`, `registry.npmjs.org`, `api.keenable.ai/mcp`):
+`DepVac` supports two real inference modes (`live` and `ollama`) and fails closed to `QLLM_DEGRADED_DETERMINISTIC_ONLY` when LLM credentials are missing or unreachable (preserving all deterministic blocks without fabricating fake LLM claims):
 
 | Mode (`DEPVAC_LLM_MODE`) | API Key Required? | Cost / Run | Best For |
 | :--- | :--- | :--- | :--- |
-| **`ollama`** | None (local Ollama on `127.0.0.1:11434`) | $\$0.00$ | Real local LLM inference with zero cloud keys. |
-| **`live`** | $1$ key (`DEPVAC_LLM_API_KEY` — OpenAI-compatible, Gemini, Anthropic, or OpenRouter) | $\approx \$0.001\text{--}\$0.003$ *(hard cap $\$0.05/\text{session}$)* | Full production/demo runs with cloud LLM reasoning. |
+| **`live`** *(Default)* | $1$ key (`DEPVAC_LLM_API_KEY` — OpenAI-compatible, Gemini, Anthropic, or OpenRouter) | $\approx \$0.001\text{--}\$0.003$ *(hard cap $\$0.05/\text{run}$)* | Full unattended runs with cloud LLM forensics. |
+| **`ollama`** | None (local Ollama on `http://127.0.0.1:11434/v1`) | $\$0.00$ | Real local LLM inference with zero cloud keys. |
 
 Example `.env` for `live` mode:
 
@@ -51,27 +125,33 @@ DEPVAC_LLM_MODE=live
 DEPVAC_LLM_BASE_URL=https://openrouter.ai/api/v1
 DEPVAC_LLM_API_KEY=your-api-key-here
 DEPVAC_LLM_MODEL=your-active-budget-model
+DEPVAC_MAX_COST_USD=0.05
+DEPVAC_MAX_TOKENS_PER_RUN=8000
+DEPVAC_MAX_LLM_CALLS_PER_RUN=2
+DEPVAC_RUN_TIMEOUT_MS=60000
 DEPVAC_MONITOR_PORT=4317
-DEPVAC_MAX_SESSION_USD=0.05
 ```
 
-### 3. Run Verification & First Scan
+### 3. Verify & Run
 
 ```bash
-# Run deterministic unit, security, isolation, and Kill Switch tests ($0)
+# 1. Run TypeScript check + all 48 offline deterministic tests across 17 suites ($0)
+npm run typecheck
 npm test
 
-# Initialize trusted MCP SHA-256 baseline on a target repo
-npx tsx src/index.ts pin init ./fixtures/demo-repo
+# 2. Run the multi-modal Trap Pack suite against fixtures/trap-pack
+npm run trap-pack -- fixtures/trap-pack --mode live
 
-# Run an unattended scan & local immunization against the demo fixture
-npx tsx src/index.ts scan ./fixtures/demo-repo
-
-# Cryptographically verify the generated SHA-256 audit trace
+# 3. Cryptographically verify all SHA-256 hash-chained traces in traces/
 npm run verify-trace
+
+# 4. Run an unattended scan against any initialized Git repository (with live SSE monitor)
+npx tsx src/index.ts scan <path-to-git-repo> --mode live --monitor-port 4317
 ```
 
-While a scan is running, open **`http://127.0.0.1:4317`** in your browser to view the live SSE execution stream, policy verdicts, token/cost counters, and the pinned **KILL SWITCH** button.
+> **Note on scanning `fixtures/demo-repo`:** `fixtures/demo-repo` is stored as a static fixture inside this repository (without an inner `.git` folder). To scan it end-to-end as a standalone repo, copy it to a temporary directory, run `git init && git add . && git commit -m "init"`, and run `npx tsx src/index.ts scan <temp-dir> --mode live --monitor-port 4317`.
+
+While a scan runs with `--monitor-port 4317`, open **`http://127.0.0.1:4317`** in your browser to watch the live SSE execution stream and test the pinned **EMERGENCY KILL SWITCH** button.
 
 ---
 
@@ -79,43 +159,24 @@ While a scan is running, open **`http://127.0.0.1:4317`** in your browser to vie
 
 | Command | Description |
 | :--- | :--- |
-| `depvac scan <path>` | Runs the full 3-stage pipeline (`Detect` $\to$ `Propose` $\to$ `Validate`) unattended against `<path>`. |
-| `depvac watch <path>` | Starts a debounced ($\ge 500\text{ ms}$) filesystem watcher on lockfiles, MCP configs, and AI instruction files. |
-| `depvac pin init <path>` | Hashes discovered MCP server tool definitions (SHA-256) and writes `.depvac-pins.json`. |
-| `depvac trap-pack <dir>` | Runs the multi-modal adversarial batch suite (emails, HTML, Markdown, transcripts, malformed JSON) and archives traces. |
-| `depvac verify-trace <file>` | Validates the SHA-256 hash chain of a trace file; exits non-zero on single-byte tampering. |
+| `depvac scan <path> [--mode live\|ollama] [--monitor-port 4317] [--no-docker]` | Runs the full 3-stage pipeline (`Detect` $\to$ `Propose` $\to$ `Validate`) unattended against a Git repository. |
+| `depvac watch <path> [--mode live\|ollama] [--monitor-port 4317]` | Starts a debounced ($\ge 500\text{ ms}$) serialized watcher on lockfiles, MCP configs, and AI instruction files. |
+| `depvac pin init <path>` | Hashes discovered MCP server definitions (SHA-256) and writes `.depvac-pins.json`. |
+| `depvac trap-pack <dir> [--mode live\|ollama] [--traces-dir <dir>]` | Runs the multi-modal adversarial Trap Pack suite and archives hash-chained traces in `traces/trap-pack/`. |
+| `depvac verify-trace [path]` | Validates SHA-256 hash-chain integrity across `traces/` or a specific `.jsonl` file; exits non-zero on tampering. |
 
 ---
 
-## Architecture & Safety Summary
+## Honest Limitations & Known Boundaries
 
-```text
-Untrusted Inputs (Lockfiles, MCP Configs, AI Rules, Advisories)
-   │
-   ├──► Deterministic Scanners (0 LLM tokens)
-   │      • npm + Python lockfile parsers (smol-toml)
-   │      • Live keyless OSV querybatch + npm registry + bounded .tgz stream
-   │      • MCP SHA-256 pinner & 2-signal AI-rules scanner
-   │
-   └──► Taint Sensor (telemetry only) ──► Quarantined LLM (tools: [], strict Zod JSON)
-                                              │
-                                              ▼ (Entity Grounding Check)
-                                   Code-Enforced Policy Gate
-                        (Deterministic Veto · Path Jail · Egress Allowlist · Hard Stops)
-                                              │
-                                              ▼ (Approved Local Proposal Only)
-                            Isolated git worktree (.depvac-worktrees/<runId>)
-                      (Verified Safe-Version Pin / .npmrc Lock / Quarantine / Report)
-                                              │
-                                              ▼
-                       2-Tier Isolated Test Runner (Tier 1: Docker / Tier 2: Node --permission)
-```
+Security engineering requires stating what the system **does not** solve alongside what it enforces:
 
-### Code-Enforced Guardrails & Kill Switch
-
-* **Unconditional Hard Stops:** `GIT_PUSH`, `PR_MERGE`, `NPM_PUBLISH`, `ROTATE_SECRET`, `SEND_EXTERNAL_MESSAGE`, `DELETE_PRODUCTION_FILE`, and `UNTRUSTED_PACKAGE_INSTALL` always return `DENY_REQUIRE_HUMAN`.
-* **4-Surface Kill Switch:** Triggered via Dashboard (`POST /api/kill` with loopback `Host`/`Origin` validation), `SIGINT`/`SIGTERM`, `.depvac-kill` dead-man's file switch, or circuit-breaker tripwires ($\$0.05$, $8{,}000$ tokens, $2$ Q-LLM calls, $60\text{ s}$ wall-clock). Aborts open HTTP sockets, terminates child process trees cross-platform (`-pid` / `taskkill /F /T` / `docker rm -f`), cleans up temporary worktrees, logs `KILL_SWITCH_EXECUTED`, and exits `130`.
-* **Honest Sandbox Boundary:** Tier 1 Docker (`--network=none --read-only --cap-drop=ALL --pids-limit=64 --memory=256m`) provides OS-level isolation; Tier 2 `node --permission` is disclosed in `SAFETY.md` as a least-privilege seat belt rather than a kernel sandbox.
+1. **Tier 2 `node --permission` Is Not a Kernel Sandbox:** When the Docker daemon is unavailable (or `--no-docker` is set), `isolated-runner.ts` falls back to `node --permission --allow-fs-read=<worktreePath> --test --test-isolation=none` with stripped host environment variables. Per Node.js documentation, the Permission Model is a least-privilege seat belt—not a kernel boundary against actively hostile native code. Exposure is structurally minimized because `DepVac` **never** runs `npm install`, `pip install`, or untrusted package lifecycle scripts.
+2. **Python Inspection Scope (v1):** Python support parses `requirements.txt`, `pyproject.toml`, `poetry.lock`, and `uv.lock` via `smol-toml` (`unsafeKeyBehaviour: "throw"`) and batch-queries live `api.osv.dev`, but does **not** stream/AST-scan Python `.whl` or `sdist` archives (bounded streaming `.tgz` AST scanning is implemented for npm packages in v1).
+3. **Leaf-Only Pinning on Transitive Conflicts:** `patch-proposer.ts` edits leaf pins in `package-lock.json` only when a verified same-major release passes OSV, lifecycle-script, SRI integrity, and lockfile constraint checks. Transitive dependency conflicts fail closed with `LOCK_NPMRC_ONLY` (`PATCH_REQUIRES_LOCKFILE_REGEN`) for human resolution.
+4. **Git Repository Requirement for Remediation:** Isolated remediation uses `git worktree add` and therefore requires the scanned target directory to be an initialized Git repository with at least one commit (`HEAD`).
+5. **Q-LLM Credential Outage Degradation:** Running `live` mode without `DEPVAC_LLM_API_KEY` / `DEPVAC_LLM_BASE_URL` (or against an unreachable Ollama/LLM endpoint) degrades deterministically to `QLLM_DEGRADED_DETERMINISTIC_ONLY`—deterministic scanner blocks remain active, while natural-language semantic scoping is skipped.
+6. **Zero-Day Stealth Malware Without Advisories or Hooks:** A compromised npm package with no OSV advisory yet, no lifecycle scripts, and no static `child_process`/credential/webhook sink patterns may evade static detection until a behavioral report or advisory is published.
 
 ---
 
@@ -123,36 +184,41 @@ Untrusted Inputs (Lockfiles, MCP Configs, AI Rules, Advisories)
 
 ```text
 depvac/
-├── README.md                          # Quickstart, CLI reference & architecture overview
-├── AGENT.md                           # Agent operating contract, .agents/skills workflow & LLM schema
-├── SAFETY.md                          # Code-enforced guardrails, Kill Switch & sandbox disclosures
-├── .env.example                       # Provider-agnostic LLM & monitor configuration template
-├── package.json                       # Node >= 24.0.0 baseline (zod, smol-toml, tar-stream)
-├── docs/
-│   ├── SYSTEM_ARCHITECTURE.md         # Canonical architecture, data schema & ADRs
-│   ├── REQUIREMENTS_SPECIFICATION.md  # Functional, safety & non-functional requirements + ACs
-│   ├── SECURITY_THREAT_MODEL.md       # STRIDE + OWASP ASI01-ASI10 threat catalog & gates
-│   ├── PERFORMANCE_AND_COST.md        # Latency, memory, token & USD cost budgets + benchmarks
-│   ├── TESTING_AND_VALIDATION.md      # 4-layer verification pyramid & release gates
-│   └── NEAR_MISS_LOG.md               # Engineering near-miss log & regression links
-├── src/                               # TypeScript implementation (core, scanners, llm, policy, remediator, safety, intake)
-├── fixtures/                          # Synthetic vulnerable demo repo & adversarial test fixtures
-├── tests/                             # Unit, security, isolation, Kill Switch & E2E suites
-└── traces/                            # Hash-chained, secret-redacted JSONL execution traces
+├── .agentware.toml                    # Track 5 manifest & one-line pitch
+├── LICENSE                            # MIT License
+├── README.md                          # Overview, flowcharts, quickstart & honest limits
+├── AGENT.md                           # Cognitive architecture, ForensicsClaimSchema & module map
+├── SAFETY.md                          # Code-enforced PolicyGate, Kill Switch & audit trail spec
+├── .env.example                       # Provider-agnostic LLM & safety budget defaults (0 secrets)
+├── package.json                       # Node >= 24.0.0 scripts & minimal deps (zod, smol-toml, tar-stream)
+├── tsconfig.json                      # Strict ESM TypeScript config
+├── docs/                              # Architecture, requirements, threat model, perf & test specs
+├── src/
+│   ├── index.ts                       # CLI entrypoint
+│   ├── core/                          # contracts.ts, db.ts (SQLite WAL), orchestrator.ts
+│   ├── scanners/                      # lockfile-parser, osv-client, npm-inspector, safe-version-resolver, mcp-pinner, ai-rules-scanner, taint-sensor
+│   ├── llm/                           # quarantined-llm.ts (tool-free CaMeL-Lite adapter)
+│   ├── policy/                        # policy-gate.ts (veto, path jail, egress allowlist, hard stops)
+│   ├── remediator/                    # patch-proposer.ts, git-vaccine.ts, isolated-runner.ts
+│   ├── safety/                        # kill-switch.ts, monitor-server.ts, audit-trail.ts, verify-trace.ts
+│   └── intake/                        # watcher.ts, trap-runner.ts
+├── fixtures/                          # Inert synthetic demo-repo & multi-modal trap-pack inputs
+├── tests/                             # 13 offline test suites (48 tests across unit, security, isolation, E2E)
+└── traces/trap-pack/                  # Real SHA-256 hash-chained, secret-redacted Trap Pack logs
 ```
 
 ---
 
 ## Documentation Index
 
-* **[`AGENT.md`](./AGENT.md)** — Cognitive architecture (*CaMeL-Lite*), `.agents/skills` workflow, `ForensicsClaimSchema`, tool permissions, and memory partitioning.
-* **[`SAFETY.md`](./SAFETY.md)** — Code-enforced Policy Gate invariants, 4-surface Kill Switch, 2-tier sandbox boundary disclosures, and audit trail verification.
-* **[`docs/SYSTEM_ARCHITECTURE.md`](./docs/SYSTEM_ARCHITECTURE.md)** — Component boundaries, SQLite schema, and Architecture Decision Records (ADR-001–ADR-008).
-* **[`docs/REQUIREMENTS_SPECIFICATION.md`](./docs/REQUIREMENTS_SPECIFICATION.md)** — Atomic requirements (`FR`, `SAFE`, `NFR`) and Given/When/Then acceptance criteria (`AC-01`–`AC-10`).
-* **[`docs/SECURITY_THREAT_MODEL.md`](./docs/SECURITY_THREAT_MODEL.md)** — Trust boundaries, adversary profiles, and 15-threat STRIDE + OWASP ASI01–ASI10 catalog.
-* **[`docs/PERFORMANCE_AND_COST.md`](./docs/PERFORMANCE_AND_COST.md)** — Stage latency/memory budgets, streaming tarball caps, cost formula, and $N = 10$ benchmark protocol.
-* **[`docs/TESTING_AND_VALIDATION.md`](./docs/TESTING_AND_VALIDATION.md)** — Four-layer verification strategy (`UT`, `SEC`, `ISO`, `KS`, `INT`) and pre-submission release gates.
-* **[`docs/NEAR_MISS_LOG.md`](./docs/NEAR_MISS_LOG.md)** — Design and runtime engineering near misses converted into permanent regression tests.
+* **[`AGENT.md`](./AGENT.md)** — Track 5 agent specification, *CaMeL-Lite* lifecycle, `ForensicsClaimSchema`, permissions, and module map.
+* **[`SAFETY.md`](./SAFETY.md)** — Code-enforced Policy Gate invariants, 4-surface Kill Switch, 2-tier sandbox disclosures, and audit verification.
+* **[`docs/system_architecture_depvac_audited.md`](./docs/system_architecture_depvac_audited.md)** — Audited system architecture, SQLite schema, and ADRs.
+* **[`docs/requirements_specification_depvac (1).md`](./docs/requirements_specification_depvac%20(1).md)** — Functional, safety, and non-functional requirements + acceptance criteria.
+* **[`docs/security_threat_model_depvac.md`](./docs/security_threat_model_depvac.md)** — STRIDE + OWASP ASI01–ASI10 threat catalog and attack chains.
+* **[`docs/performance_and_cost_analysis_depvac.md`](./docs/performance_and_cost_analysis_depvac.md)** — Latency, memory, tarball DoS caps, and LLM cost budgets.
+* **[`docs/testing_and_validation_strategy_depvac.md`](./docs/testing_and_validation_strategy_depvac.md)** — Four-layer verification strategy and release gates.
+* **[`docs/near_miss_engineering_log_depvac.md`](./docs/near_miss_engineering_log_depvac.md)** — Design and engineering near-miss log.
 
 ---
 
