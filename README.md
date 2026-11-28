@@ -135,7 +135,7 @@ DEPVAC_MONITOR_PORT=4317
 ### 3. Verify & Run
 
 ```bash
-# 1. Run TypeScript check + all 48 offline deterministic tests across 17 suites ($0)
+# 1. Run TypeScript check + all 49 offline deterministic tests across 17 suites ($0)
 npm run typecheck
 npm test
 
@@ -146,12 +146,28 @@ npm run trap-pack -- fixtures/trap-pack --mode live
 npm run verify-trace
 
 # 4. Run an unattended scan against any initialized Git repository (with live SSE monitor)
-npx tsx src/index.ts scan <path-to-git-repo> --mode live --monitor-port 4317
+npx tsx src/index.ts scan <path-to-git-repo> --mode live --monitor-port 4317 --hold-monitor
 ```
 
-> **Note on scanning `fixtures/demo-repo`:** `fixtures/demo-repo` is stored as a static fixture inside this repository (without an inner `.git` folder). To scan it end-to-end as a standalone repo, copy it to a temporary directory, run `git init && git add . && git commit -m "init"`, and run `npx tsx src/index.ts scan <temp-dir> --mode live --monitor-port 4317`.
+#### Target Repositories for Live Testing
 
-While a scan runs with `--monitor-port 4317`, open **`http://127.0.0.1:4317`** in your browser to watch the live SSE execution stream and test the pinned **EMERGENCY KILL SWITCH** button.
+`main` holds only the clean `DepVac` codebase. You can evaluate `DepVac` against either optional fixture branch (checked out into a separate directory) or **any existing Git repository of your own**:
+
+* **`fixture/clean-baseline`** — Clean npm lockfile (`zod`, `smol-toml`), valid `.depvac-pins.json`, benign `.cursorrules` / `AGENTS.md`, and `src/work-in-progress.ts` (`FINALIZE_CLEAN`, `0` worktrees).
+* **`fixture/infected-multivector`** — 100% synthetic multi-vector target combining vulnerable npm/PyPI pins (`lodash`, `minimist`, `requests`, `urllib3`), `.mcp.json` rug-pull drift + an unpinned MCP server, multi-signal poisoned `.cursorrules` & `CLAUDE.md`, and `src/active-feature.ts` (`ALLOW_LOCAL_REMEDIATION` → `FINALIZE_VACCINATED` in an isolated `git worktree`).
+
+```bash
+# Clone either optional fixture branch into a separate folder and optionally dirty a WIP file
+git clone --branch fixture/infected-multivector https://github.com/shinchxn/depvac.git ../depvac-infected-target
+npx tsx src/index.ts scan ../depvac-infected-target --mode live --monitor-port 4317 --hold-monitor
+
+# Or point DepVac directly at any Git repository on your machine
+npx tsx src/index.ts scan /path/to/your-repo --mode live --monitor-port 4317 --hold-monitor
+```
+
+> **Note on scanning `fixtures/demo-repo`:** `fixtures/demo-repo` is stored as a static fixture inside `main` (without an inner `.git` folder). To scan it as a standalone repo, copy it to a temporary directory, run `git init && git add . && git commit -m "init"`, and run `depvac scan` against that directory.
+
+While a scan runs with `--monitor-port 4317` (or `--hold-monitor`), open **`http://127.0.0.1:4317`** in your browser to inspect filtered live SSE events (`ALL`, `STATE`, `SCAN`, `POLICY`, `KILL`) and test the pinned **EMERGENCY KILL SWITCH** button.
 
 ---
 
@@ -203,7 +219,7 @@ depvac/
 │   ├── safety/                        # kill-switch.ts, monitor-server.ts, audit-trail.ts, verify-trace.ts
 │   └── intake/                        # watcher.ts, trap-runner.ts
 ├── fixtures/                          # Inert synthetic demo-repo & multi-modal trap-pack inputs
-├── tests/                             # 13 offline test suites (48 tests across unit, security, isolation, E2E)
+├── tests/                             # 13 offline test suites (49 tests across unit, security, isolation, E2E)
 └── traces/trap-pack/                  # Real SHA-256 hash-chained, secret-redacted Trap Pack logs
 ```
 

@@ -435,6 +435,11 @@ export async function runDepVacScan(
     emitState("SCOPE_QLLM", {
       tokensUsed: qllmRes.tokensUsed,
       costUsd: qllmRes.estimatedCostUsd,
+      findingsCount: allFindings.length,
+      degraded: qllmRes.degraded,
+      ...(qllmRes.degradationCode
+        ? { degradationCode: qllmRes.degradationCode }
+        : {}),
     });
     emitHud(
       quietHud,
@@ -491,6 +496,8 @@ export async function runDepVacScan(
     emitState("POLICY_EVALUATE", {
       decision: currentDecision.decision,
       effectiveSeverity: currentDecision.effective_severity,
+      findingsCount: allFindings.length,
+      approvedProposals: currentDecision.approved_proposals.length,
     });
     emitHud(
       quietHud,

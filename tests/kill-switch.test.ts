@@ -118,6 +118,14 @@ describe("4-Surface OS Process-Tree Kill Switch & Live SSE Monitor", () => {
       assert.equal(dashRes.status, 200);
       const html = await dashRes.text();
       assert.ok(html.includes("EMERGENCY KILL SWITCH"));
+      assert.ok(html.includes("KILLED_BY_OPERATOR"));
+      assert.ok(html.includes("QLLM_DEGRADED_DETERMINISTIC_ONLY"));
+      assert.ok(html.includes('data-filter="ALL"'));
+      assert.ok(html.includes('data-filter="STATE"'));
+      assert.ok(html.includes('data-filter="SCAN"'));
+      assert.ok(html.includes('data-filter="POLICY"'));
+      assert.ok(html.includes('data-filter="KILL"'));
+      assert.ok(!html.includes("linear-gradient"));
 
       // Valid localhost POST /api/kill
       const killRes = await fetch(`${url}/api/kill`, { method: "POST" });
