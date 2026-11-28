@@ -105,6 +105,7 @@ export const EvidencePrimitiveSchema = z.union([
   z.number(),
   z.boolean(),
   z.null(),
+  z.array(z.string()),
 ]);
 export type EvidencePrimitive = z.infer<typeof EvidencePrimitiveSchema>;
 
