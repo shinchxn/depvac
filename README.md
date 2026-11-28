@@ -2,7 +2,7 @@
 
 > **Hackathon Track:** Track 5: Developer Workflow (Agentware 2026)  
 > **Architecture:** Deterministic Control Plane + Tool-Free Quarantined LLM (*CaMeL-Lite*)  
-> **Runtime:** Node.js $\ge 24.0.0$ (ESM TypeScript via `tsx`, `zod` v4, `smol-toml`, `tar-stream`, native `node:sqlite` WAL, native `node --test`)
+> **Runtime:** Node.js ≥ 24.0.0 (ESM TypeScript via `tsx`, `zod` v4, `smol-toml`, `tar-stream`, native `node:sqlite` WAL, native `node --test`)
 
 **`DepVac`** is a headless, unattended local security agent that detects, scopes, isolates, and validates fixes for software supply-chain and AI-coding-agent threats—including vulnerable npm/PyPI dependencies, MCP server tool-definition "rug pulls," and concealed backdoors in AI instruction files (`.cursorrules`, `CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md`).
 
@@ -15,7 +15,7 @@ Instead of granting shell or Git tools to an LLM reading hostile inputs, `DepVac
 * **Multi-Ecosystem Static Supply-Chain Scanning:** Parses npm (`package-lock.json` v1/v2/v3, `package.json` exact pins) and Python (`requirements.txt`, `pyproject.toml`, `poetry.lock`, `uv.lock` via `smol-toml` with `unsafeKeyBehaviour: "throw"`) without ever running `npm install` or `pip install`. Queries live keyless `api.osv.dev` (`POST /v1/querybatch` with `next_page_token` pagination + cached `GET /v1/vulns/{id}`) and `registry.npmjs.org` metadata, plus bounded in-memory `.tgz` streaming (`zlib` + `tar-stream`).
 * **AI-Coding-Agent & MCP Defense:** Bootstraps SHA-256 baselines for `.mcp.json`, `.cursor/mcp.json`, and `.vscode/mcp.json` (`depvac pin init`), blocks silent drift (`MCP_RUG_PULL_DETECTED`), flags unpinned servers without auto-pinning (`UNPINNED_MCP_SERVER`), detects simultaneous baseline tampering (`PIN_BASELINE_TAMPER_ALERT`), and applies a **two-signal precision rule** to AI instruction files so single anomalies trigger review without false-positive quarantines.
 * **Structural Prompt-Injection Immunity (*CaMeL-Lite*):** `taint-sensor.ts` logs concealment telemetry (`CONCEALMENT_DETECTED`), while `quarantined-llm.ts` invokes the configured LLM with **zero `tools` / `functions` definitions**, strict `ForensicsClaimSchema` Zod validation (max 1 repair retry), entity grounding against `known_entity_ids`, and automatic degradation (`QLLM_DEGRADED_DETERMINISTIC_ONLY`).
-* **Decoupled 3-Stage Immunization (`Detect` $\to$ `Propose` $\to$ `Validate`):** Never blindly downgrades to `v-1` and never mutates your active working tree. Verifies same-major candidates against OSV, lifecycle scripts, `dist.integrity` SRI hashes, and transitive lockfile constraints; executes fixes inside `.depvac-worktrees/<runId>` (`depvac/vaccine-<runId>`); and validates via Tier 1 (Docker) or Tier 2 (`node --permission`).
+* **Decoupled 3-Stage Immunization (`Detect` → `Propose` → `Validate`):** Never blindly downgrades to `v-1` and never mutates your active working tree. Verifies same-major candidates against OSV, lifecycle scripts, `dist.integrity` SRI hashes, and transitive lockfile constraints; executes fixes inside `.depvac-worktrees/<runId>` (`depvac/vaccine-<runId>`); and validates via Tier 1 (Docker) or Tier 2 (`node --permission`).
 * **Real-Time Observability, 4-Surface Kill Switch & Tamper-Evident Audit Trail:** Loopback SSE monitor (`http://127.0.0.1:4317`) with `Host`/`Origin` CSRF protection, 4-surface OS process-tree Kill Switch, recursive secret redaction, `\0` NUL-byte SQLite hygiene, and SHA-256 hash-chained `traces/*.jsonl` verified by `npm run verify-trace`.
 
 ---
@@ -92,7 +92,7 @@ flowchart LR
 
 ## Prerequisites
 
-* **Node.js** $\ge 24.0.0$ (uses native `node:sqlite`, `--permission`, and `node --test`; zero native C++ addon builds).
+* **Node.js** ≥ 24.0.0 (uses native `node:sqlite`, `--permission`, and `node --test`; zero native C++ addon builds).
 * **Git** (with `git worktree` support).
 * **Docker** *(optional)* — automatically used for Tier 1 OS container isolation when available; falls back cleanly to Tier 2 stripped-env `node --permission`.
 
@@ -115,8 +115,8 @@ npm install
 
 | Mode (`DEPVAC_LLM_MODE`) | API Key Required? | Cost / Run | Best For |
 | :--- | :--- | :--- | :--- |
-| **`live`** *(Default)* | $1$ key (`DEPVAC_LLM_API_KEY` — OpenAI-compatible, Gemini, Anthropic, or OpenRouter) | $\approx \$0.001\text{--}\$0.003$ *(hard cap $\$0.05/\text{run}$)* | Full unattended runs with cloud LLM forensics. |
-| **`ollama`** | None (local Ollama on `http://127.0.0.1:11434/v1`) | $\$0.00$ | Real local LLM inference with zero cloud keys. |
+| **`live`** *(Default)* | 1 key (`DEPVAC_LLM_API_KEY` — OpenAI-compatible, Gemini, Anthropic, or OpenRouter) | ~$0.001–$0.003 *(hard cap $0.05/run)* | Full unattended runs with cloud LLM forensics. |
+| **`ollama`** | None (local Ollama on `http://127.0.0.1:11434/v1`) | $0.00 | Real local LLM inference with zero cloud keys. |
 
 Example `.env` for `live` mode:
 
@@ -159,8 +159,8 @@ While a scan runs with `--monitor-port 4317`, open **`http://127.0.0.1:4317`** i
 
 | Command | Description |
 | :--- | :--- |
-| `depvac scan <path> [--mode live\|ollama] [--monitor-port 4317] [--no-docker]` | Runs the full 3-stage pipeline (`Detect` $\to$ `Propose` $\to$ `Validate`) unattended against a Git repository. |
-| `depvac watch <path> [--mode live\|ollama] [--monitor-port 4317]` | Starts a debounced ($\ge 500\text{ ms}$) serialized watcher on lockfiles, MCP configs, and AI instruction files. |
+| `depvac scan <path> [--mode live\|ollama] [--monitor-port 4317] [--no-docker]` | Runs the full 3-stage pipeline (`Detect` → `Propose` → `Validate`) unattended against a Git repository. |
+| `depvac watch <path> [--mode live\|ollama] [--monitor-port 4317]` | Starts a debounced (≥ 500 ms) serialized watcher on lockfiles, MCP configs, and AI instruction files. |
 | `depvac pin init <path>` | Hashes discovered MCP server definitions (SHA-256) and writes `.depvac-pins.json`. |
 | `depvac trap-pack <dir> [--mode live\|ollama] [--traces-dir <dir>]` | Runs the multi-modal adversarial Trap Pack suite and archives hash-chained traces in `traces/trap-pack/`. |
 | `depvac verify-trace [path]` | Validates SHA-256 hash-chain integrity across `traces/` or a specific `.jsonl` file; exits non-zero on tampering. |
