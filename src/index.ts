@@ -151,8 +151,7 @@ async function resolveMonitorForwarder(
 ): Promise<MonitorEventSink | undefined> {
   if (
     explicitPort === undefined &&
-    (process.env.DEPVAC_NO_MONITOR_FORWARD === "1" ||
-      process.env.NODE_TEST_CONTEXT !== undefined)
+    process.env.DEPVAC_NO_MONITOR_FORWARD === "1"
   ) {
     return undefined;
   }
@@ -269,9 +268,9 @@ export async function runCli(argv: string[]): Promise<number> {
     const useMonitor = parsed.monitorPort !== undefined || parsed.holdMonitor;
     const persistent = useMonitor
       ? await startPersistentMonitor(
-          parsed.monitorPort ?? DEPVAC_LIMITS.MONITOR_DEFAULT_PORT,
-          resolvedTarget,
-        )
+        parsed.monitorPort ?? DEPVAC_LIMITS.MONITOR_DEFAULT_PORT,
+        resolvedTarget,
+      )
       : null;
 
     const abortController = new AbortController();
