@@ -1,0 +1,16 @@
+node_modules/
+.env
+.env.local
+.depvac-worktrees/
+.depvac-quarantine/
+.depvac-kill
+.depvac/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
+dist/
+coverage/
+
