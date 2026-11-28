@@ -138,6 +138,7 @@ describe("DepVac End-to-End Verification Suite", () => {
         ],
         {
           ...process.env,
+          DEPVAC_NO_MONITOR_FORWARD: "1",
           DEPVAC_LLM_MODE: "live",
           DEPVAC_LLM_BASE_URL: llmServer.baseUrl,
           DEPVAC_LLM_API_KEY: "sk-depvac-test-canary-0001",

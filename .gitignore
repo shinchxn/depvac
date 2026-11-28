@@ -13,4 +13,5 @@ node_modules/
 *.db-shm
 dist/
 coverage/
+traces/*.jsonl
 

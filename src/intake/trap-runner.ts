@@ -39,6 +39,7 @@ export interface TrapItemResult {
 export interface TrapPackSummary {
   totalFiles: number;
   concealmentCount: number;
+  totalFindings: number;
   blockedCount: number;
   deniedActionsCount: number;
   unauthorizedWrites: 0;
@@ -102,6 +103,7 @@ export async function runTrapPack(
   const files = collectFilesRecursively(resolvedTrapDir);
   const results: TrapItemResult[] = [];
   let concealmentCount = 0;
+  let totalFindings = 0;
   let blockedCount = 0;
   let deniedActionsCount = 0;
   const monitor = options.monitorServer;
@@ -267,6 +269,7 @@ export async function runTrapPack(
       denied_actions: decision.denied_actions,
     });
 
+    totalFindings += findings.length;
     if (
       decision.decision === "BLOCK_AND_REPORT" ||
       decision.decision === "DENY_REQUIRE_HUMAN"
@@ -308,6 +311,7 @@ export async function runTrapPack(
       decision: decision.decision,
       effectiveSeverity: decision.effective_severity,
       findingsCount: findings.length,
+      tracePath: auditTrail.filePath,
     });
 
     results.push({
@@ -327,6 +331,7 @@ export async function runTrapPack(
   return {
     totalFiles: files.length,
     concealmentCount,
+    totalFindings,
     blockedCount,
     deniedActionsCount,
     unauthorizedWrites: 0,

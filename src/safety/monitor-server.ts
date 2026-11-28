@@ -1385,6 +1385,7 @@ function buildDashboardHtml(port: number): string {
       if (d.targetPath || d.file) kvPairs.push(["target", d.targetPath || d.file]);
       if (d.validationTier) kvPairs.push(["tier", d.validationTier]);
       if (d.branchName) kvPairs.push(["branch", d.branchName]);
+      if (d.tracePath) kvPairs.push(["trace", d.tracePath]);
       if (d.command) kvPairs.push(["cmd", d.command]);
       if (d.findingsCount !== undefined) kvPairs.push(["findings", String(d.findingsCount)]);
       if (d.approvedProposals !== undefined) kvPairs.push(["proposals", String(d.approvedProposals)]);
@@ -1477,6 +1478,7 @@ function buildDashboardHtml(port: number): string {
         d.file,
         d.targetPath,
         d.branchName,
+        d.tracePath,
         d.semanticThreatClass
       ];
       for (const f of fields) {

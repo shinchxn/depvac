@@ -428,6 +428,7 @@ export async function runDepVacScan(
         findingsCount: allFindings.length,
         decision: currentDecision.decision,
         effectiveSeverity: currentDecision.effective_severity,
+        tracePath: auditTrail.filePath,
         detail: upstreamErrors.join(" | "),
       });
       emitLog(
@@ -612,6 +613,7 @@ export async function runDepVacScan(
         approvedProposals: currentDecision.approved_proposals.length,
         decision: currentDecision.decision,
         effectiveSeverity: currentDecision.effective_severity,
+        tracePath: auditTrail.filePath,
       });
       emitLog("FINALIZE_CLEAN", "Repository clean (0 mutations)");
       return {
@@ -650,6 +652,7 @@ export async function runDepVacScan(
         approvedProposals: currentDecision.approved_proposals.length,
         decision: currentDecision.decision,
         effectiveSeverity: currentDecision.effective_severity,
+        tracePath: auditTrail.filePath,
         detail: currentDecision.reason_codes.join(", "),
       });
       emitLog("FINALIZE_BLOCKED", "Blocked with report (no worktree)", {
@@ -778,6 +781,7 @@ export async function runDepVacScan(
         validationTier: validation.tier,
         worktreePath: createdWorktreePath,
         branchName: createdBranchName,
+        tracePath: auditTrail.filePath,
       });
       emitLog(
         "FINALIZE_VACCINATED",
@@ -839,6 +843,7 @@ export async function runDepVacScan(
       decision: currentDecision.decision,
       effectiveSeverity: currentDecision.effective_severity,
       validationTier: validation.tier,
+      tracePath: auditTrail.filePath,
     });
     emitLog(
       "PROPOSAL_FAILED_VALIDATION",

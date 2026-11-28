@@ -382,7 +382,7 @@ export async function runCli(argv: string[]): Promise<number> {
       sink.emitEvent("HUD_LOG", {
         stage: summary.unauthorizedWrites === 0 ? "FINALIZE_CLEAN" : "FINALIZE_BLOCKED",
         command: "trap-pack",
-        findingsCount: summary.concealmentCount,
+        findingsCount: summary.totalFindings,
         message: `Trap pack complete: ${summary.totalFiles} files, ${summary.blockedCount} blocked, ${summary.unauthorizedWrites} unauthorized writes`,
       });
       await sink.flush?.();
