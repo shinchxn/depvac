@@ -1,0 +1,18 @@
+[project]
+name = "DepVac"
+track = "Track 5: Developer Workflow"
+tagline = "Autonomous supply-chain and AI-config immunizer that scans Git repos, isolates fixes in git worktrees, validates in a 2-tier sandbox, and enforces code-level safety gates."
+repository = "https://github.com/<your-handle>/depvac"
+demo_video = "https://youtu.be/<your-video-id>"
+
+[runtime]
+language = "TypeScript (Node.js >= 24)"
+entrypoint = "npx tsx src/index.ts scan <path-to-git-repo> --mode live --monitor-port 4317"
+offline_test = "npm test"
+trace_verify = "npm run verify-trace"
+
+[safety]
+guardrails = "Code-enforced PolicyGate + tool-free CaMeL-Lite Q-LLM"
+kill_switch = "4-surface OS process-tree Kill Switch (SSE Dashboard, SIGINT/SIGTERM, .depvac-kill, budget tripwires)"
+audit_trail = "Redacted SHA-256 hash-chained JSONL traces in traces/"
+live_monitor = "Zero-build SSE dashboard on http://127.0.0.1:4317"
