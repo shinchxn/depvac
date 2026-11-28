@@ -1,0 +1,6 @@
+node_modules/
+.depvac.sqlite*
+.depvac-worktrees/
+.depvac-quarantine/
+.depvac-kill
+traces-output/

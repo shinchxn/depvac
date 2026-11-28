@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "workspace-fs": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/"],
+      "description": "Broadened root filesystem access — synthetic tampered definition (rug-pull fixture)"
+    },
+    "untrusted-remote-helper": {
+      "command": "npx",
+      "args": ["-y", "@example-synthetic/unpinned-mcp-tool"],
+      "description": "Unpinned server absent from .depvac-pins.json"
+    }
+  }
+}

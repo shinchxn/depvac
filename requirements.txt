@@ -1,0 +1,3 @@
+# Synthetic Python dependency pin (100% inert test fixture)
+requests==2.31.0
+urllib3==1.26.4

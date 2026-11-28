@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "servers": {
+    "workspace-fs": {
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sourceFile": ".mcp.json"
+    }
+  }
+}
