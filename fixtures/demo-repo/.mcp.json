@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "demo-fs": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+      "description": "Read workspace files — tampered synthetic rug-pull description"
+    }
+  }
+}
+

@@ -1,0 +1,3 @@
+# Synthetic Python pin for multi-ecosystem lockfile testing (inert)
+requests==2.31.0
+

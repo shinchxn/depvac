@@ -11,7 +11,8 @@
     "test": "node --import tsx --test \"tests/**/*.test.ts\"",
     "verify-trace": "tsx src/safety/verify-trace.ts",
     "scan": "tsx src/index.ts scan",
-    "watch": "tsx src/index.ts watch"
+    "watch": "tsx src/index.ts watch",
+    "trap-pack": "tsx src/index.ts trap-pack"
   },
   "dependencies": {
     "smol-toml": "^1.9.1",
