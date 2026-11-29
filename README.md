@@ -8,6 +8,8 @@
 
 Instead of granting shell or Git tools to an LLM reading hostile inputs, `DepVac` separates untrusted text reasoning (**tool-free Q-LLM**) from execution authority (**code-enforced Policy Gate**), applies verified remediations strictly inside an isolated `git worktree`, validates patches in a 2-tier sandbox, and hard-stops before any irreversible external action.
 
+> **Demo Video:** [Watch the DepVac Live Demo on YouTube](https://youtu.be/om_Zql5KEqo?si=kiKtGQ18ln8T4jHn)
+
 ---
 
 ## Key Capabilities
