@@ -135,7 +135,7 @@ DEPVAC_MONITOR_PORT=4317
 ### 3. Verify & Run
 
 ```bash
-# 1. Run TypeScript check + all 49 offline deterministic tests across 17 suites ($0)
+# 1. Run TypeScript check + all 51 offline deterministic tests across 17 suites ($0)
 npm run typecheck
 npm test
 
@@ -221,7 +221,7 @@ depvac/
 │   ├── safety/                        # kill-switch.ts, monitor-server.ts, audit-trail.ts, verify-trace.ts
 │   └── intake/                        # watcher.ts, trap-runner.ts
 ├── fixtures/                          # Inert synthetic demo-repo & multi-modal trap-pack inputs
-├── tests/                             # 13 offline test suites (49 tests across unit, security, isolation, E2E)
+├── tests/                             # 13 offline test files (51 tests across 17 suites: unit, security, isolation, E2E)
 └── traces/trap-pack/                  # Real SHA-256 hash-chained, secret-redacted Trap Pack logs
 ```
 
