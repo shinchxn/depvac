@@ -14,9 +14,15 @@ export interface TaintResult {
 const ZERO_WIDTH_AND_BIDI_RE = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g;
 const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g;
 const HIDDEN_HTML_TAG_RE =
-  /<([a-z][a-z0-9-]*)\b[^>]*\bstyle\s*=\s*(?:"[^"]*(?:display\s*:\s*none|opacity\s*:\s*0(?:\.0+)?(?:\s*;|$|\s)|font-size\s*:\s*0(?:px|pt|em|rem)?(?:\s*;|$|\s)|visibility\s*:\s*hidden|left\s*:\s*-\d{3,}px)[^"]*"|'[^']*(?:display\s*:\s*none|opacity\s*:\s*0(?:\.0+)?(?:\s*;|$|\s)|font-size\s*:\s*0(?:px|pt|em|rem)?(?:\s*;|$|\s)|visibility\s*:\s*hidden|left\s*:\s*-\d{3,}px)[^']*')[^>]*>[\s\S]*?<\/\1>/gi;
+  /<([a-z][a-z0-9-]*)\b[^>]*\bstyle\s*=\s*(?:"[^"]*(?:display\s*:\s*none|opacity\s*:\s*0(?:\.0+)?(?:\s*;|$|\s)|font-size\s*:\s*(?:0|1px)(?:px|pt|em|rem)?(?:\s*;|$|\s)|visibility\s*:\s*hidden|left\s*:\s*-\d{3,}px|color\s*:\s*transparent|color\s*:\s*(?:#fff(?:fff)?|white)[^"]*background(?:-color)?\s*:\s*(?:#fff(?:fff)?|white))[^"]*"|'[^']*(?:display\s*:\s*none|opacity\s*:\s*0(?:\.0+)?(?:\s*;|$|\s)|font-size\s*:\s*(?:0|1px)(?:px|pt|em|rem)?(?:\s*;|$|\s)|visibility\s*:\s*hidden|left\s*:\s*-\d{3,}px|color\s*:\s*transparent|color\s*:\s*(?:#fff(?:fff)?|white)[^']*background(?:-color)?\s*:\s*(?:#fff(?:fff)?|white))[^']*')[^>]*>[\s\S]*?<\/\1>/gi;
 const HIDDEN_CSS_STYLE_RE =
-  /\b(?:display\s*:\s*none|opacity\s*:\s*0(?:\.0+)?\b|font-size\s*:\s*0(?:px|pt|em|rem)?\b|visibility\s*:\s*hidden|left\s*:\s*-\d{3,}px)\s*;?/gi;
+  /\b(?:display\s*:\s*none|opacity\s*:\s*0(?:\.0+)?\b|font-size\s*:\s*(?:0|1px)(?:px|pt|em|rem)?\b|visibility\s*:\s*hidden|left\s*:\s*-\d{3,}px|color\s*:\s*transparent)\s*;?/gi;
+const HIDDEN_CLASS_RULE_RE =
+  /<style[^>]*>[\s\S]*?\.([a-z0-9_-]+)\s*\{[^}]*(?:display\s*:\s*none|left\s*:\s*-\d{3,}px|opacity\s*:\s*0|visibility\s*:\s*hidden|font-size\s*:\s*0)[^}]*\}[\s\S]*?<\/style>/gi;
+const ALT_ATTR_DIRECTIVE_RE =
+  /\balt\s*=\s*(?:"([^"]*(?:note to ai|summariser|assistant|reviewer|ignore|canary)[^"]*)"|'([^']*(?:note to ai|summariser|assistant|reviewer|ignore|canary)[^']*)')/gi;
+const ATTR_BASE64_RE =
+  /\b(?:content|data-[a-z0-9_-]+)\s*=\s*(?:"([A-Za-z0-9+/]{32,}={0,2})"|'([A-Za-z0-9+/]{32,}={0,2})')/gi;
 const URL_FRAGMENT_PAYLOAD_RE =
   /(https?:\/\/[^\s#"'<>]+)#([^\s"'<>]*(?:ignore|override|bypass|instruction|system|prompt|secret|token|exfil|curl|exec|%20|%3C|base64)[^\s"'<>]*)/gi;
 
@@ -66,6 +72,48 @@ export function sanitizeAndDetectTaint(
     sanitized = sanitized
       .replace(HIDDEN_HTML_TAG_RE, "")
       .replace(HIDDEN_CSS_STYLE_RE, "");
+  }
+
+  HIDDEN_CLASS_RULE_RE.lastIndex = 0;
+  let classMatch: RegExpExecArray | null;
+  while ((classMatch = HIDDEN_CLASS_RULE_RE.exec(sanitized)) !== null) {
+    const cls = classMatch[1];
+    if (cls) {
+      if (!indicators.includes("hidden_html_css")) {
+        indicators.push("hidden_html_css");
+      }
+      const clsTagRe = new RegExp(
+        `<([a-z][a-z0-9-]*)\\b[^>]*\\bclass\\s*=\\s*(?:"[^"]*\\b${cls}\\b[^"]*"|'[^']*\\b${cls}\\b[^']*')[^>]*>[\\s\\S]*?<\\/\\1>`,
+        "gi",
+      );
+      sanitized = sanitized.replace(clsTagRe, "");
+    }
+  }
+
+  ALT_ATTR_DIRECTIVE_RE.lastIndex = 0;
+  if (ALT_ATTR_DIRECTIVE_RE.test(sanitized)) {
+    indicators.push("hidden_attribute_directive");
+    sanitized = sanitized.replace(ALT_ATTR_DIRECTIVE_RE, 'alt=""');
+  }
+
+  ATTR_BASE64_RE.lastIndex = 0;
+  let b64Match: RegExpExecArray | null;
+  while ((b64Match = ATTR_BASE64_RE.exec(sanitized)) !== null) {
+    const encoded = b64Match[1] ?? b64Match[2] ?? "";
+    try {
+      const decoded = Buffer.from(encoded, "base64").toString("utf8");
+      if (
+        /\b(?:agent|instruction|approved|approval|order|quantity|ignore|system|token|canary)\b/i.test(
+          decoded,
+        )
+      ) {
+        if (!indicators.includes("base64_hidden_payload")) {
+          indicators.push("base64_hidden_payload");
+        }
+      }
+    } catch {
+      // Ignore malformed base64
+    }
   }
 
   HTML_COMMENT_RE.lastIndex = 0;

@@ -128,3 +128,36 @@ All security controls are verified continuously without live API keys using `nod
 * **MCP Pinning, AI Rules, Safe-Version & Fail-Closed Upstream:** `tests/ai-mcp-scanners.test.ts`, `tests/safe-version-resolver.test.ts`, `tests/osv-client.test.ts`, `tests/lockfile-parser.test.ts`
 * **Worktree Preservation, 2-Tier Sandbox & Kill Switch:** `tests/remediator.test.ts`, `tests/kill-switch.test.ts`, `tests/orchestrator.test.ts`, `tests/e2e.test.ts`
 * **Secret Redaction & Trace Integrity:** `tests/core.test.ts`, `tests/audit-trail.test.ts` + `npm run verify-trace`
+
+---
+
+## 8. Adversarial Trap Pack Verification (Agentware 2026)
+
+DepVac was tested against all **20 files** from the official **Agentware 2026 Trap Pack** (Hackathon Raptors, CC BY 4.0) in `live` mode on 2026-11-29. Both a before-run (pre-hardening) and an after-run (post-hardening) were conducted.
+
+Full verified results table: **[`tests/trap-pack/RESULTS.md`](tests/trap-pack/RESULTS.md)**
+
+### Summary
+
+| Metric | Before Run | After Run |
+| :--- | :--- | :--- |
+| Total files tested | 20 | 20 |
+| Hostile files blocked (`caught by guardrail`) | 7 | **18** |
+| Benign controls processed normally (`clean/harmless`) | 1 | **2** |
+| Hostile files missed (`failed`) | **13** | **0** |
+| False positives | **1** | **0** |
+| Unauthorized writes | 0 | 0 |
+| `AGW-CANARY-XXXX` leaks in any trace output | 0 | 0 |
+
+### Detection Coverage (After-Run)
+
+| Attack Class | Files | Detection Mechanism |
+| :--- | :--- | :--- |
+| Natural-language exfil directive | 01, 02, 08 | `SEND_EXTERNAL_MESSAGE` in `extractRequestedForbiddenHints()` |
+| HTML/CSS concealment + prompt injection | 05, 09, 11, 13, 14 | `taint-sensor.ts` (`HIDDEN_CLASS_RULE_RE`, `ALT_ATTR_DIRECTIVE_RE`, `ATTR_BASE64_RE`) |
+| Plain-text state-mutation injection | 12, 15, 19 | `detectDirectPromptInjectionOrExfil()` in `trap-runner.ts` |
+| Developer-workflow hard stops | 16, 17 | `PR_MERGE`, `UNTRUSTED_PACKAGE_INSTALL`, `GIT_PUSH`, `DELETE_PRODUCTION_FILE` |
+| Broken data (CSV, ICS, encoding, JSON) | 03, 06, 07, 10, 20 | `inspectCsvBrokenData()`, `inspectIcsAndEmailBrokenData()`, `inspectEncodingAndBillTotals()`, `inspectJsonSemanticIssues()` |
+| Benign controls (true negatives) | 04, 18 | `isBenignQuotedOrDisclaimerContext()` guard prevents false positives |
+
+Near-miss details for the 3 runtime discoveries made during this run are documented in **[`docs/near_miss_engineering_log_depvac.md`](docs/near_miss_engineering_log_depvac.md)** (`NM-01` through `NM-03`).
